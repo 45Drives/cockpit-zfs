@@ -25,6 +25,7 @@
             "python3-pip",
             "sqlite3",
             "jq",
+            "mbuffer",
             "msmtp",
             "python3-dateutil",
             "cockpit-alerts"
@@ -36,6 +37,7 @@
             "python3-pip",
             "sqlite",
             "jq",
+            "mbuffer",
             "msmtp",
             "python3-dateutil",
             "cockpit-alerts"
@@ -47,6 +49,7 @@
             "python3-pip",
             "sqlite3",
             "jq",
+            "mbuffer",
             "msmtp",
             "python3-dateutil",
             "cockpit-alerts"
@@ -62,6 +65,7 @@
             "python3-pip",
             "sqlite3",
             "jq",
+            "mbuffer",
             "msmtp",
             "python3-dateutil",
             "cockpit-alerts"

@@ -1,6 +1,6 @@
 <template>
 	<TransitionRoot as="template" :show="open">
-		<Dialog as="div" class="relative inset-0 z-10" @close="props.closeOnBackgroundClick && closeModal()">
+		<Dialog as="div" class="relative inset-0 z-10" @close="props.closeOnBackgroundClick && closeModal()" @keydown.esc.stop="closeModal">
 			<TransitionChild as="template" enter="ease-out duration-300" enter-from="opacity-0" enter-to="opacity-100" leave="ease-in duration-200" leave-from="opacity-100" leave-to="opacity-0">
 				<div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" />
 			</TransitionChild>
@@ -23,9 +23,9 @@
 										<slot name="title"/>
 									</DialogTitle>
 									<div class="mt-2 w-full">
-										<p class="text-sm text-muted">
+										<div class="text-sm text-muted">
 											<slot name="content"/>
-										</p>
+										</div>
 									</div>
 								</div>
 							</div>

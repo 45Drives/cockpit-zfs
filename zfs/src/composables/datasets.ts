@@ -10,9 +10,17 @@ import unlock_dataset_script from "../scripts/unlock-encrypted-dataset.py?raw";
 import validate_passphrase_script from "../scripts/encryption-key-validation.py?raw";
 import {ZFSFileSystemInfo, Dataset, DatasetCreateOptions} from "@45drives/houston-common-lib"
 import { FileSystemEditConfig } from '../types';
+import { isValidMountpoint, isValidZfsDatasetName } from '../utils/validation';
 
 //['/usr/bin/env', 'python3', '-c', script, ...args ]
 const { errorString, useSpawn } = legacy;
+
+async function spawnWithStdin(cmd: string[], stdinData: string): Promise<string> {
+	const proc = cockpit.spawn(cmd, { superuser: 'try', err: 'message' });
+	proc.input(stdinData);
+	return await proc;
+}
+
 export async function getDatasets() {
     try {
         const state = useSpawn(['/usr/bin/env', 'python3', '-c', get_datasets_script], { superuser: 'try' });
@@ -26,6 +34,11 @@ export async function getDatasets() {
 
 export async function createEncryptedDataset(fileSystemData : Dataset&DatasetCreateOptions, passphrase? : string) {
 	try {
+		const path = fileSystemData.parent + '/' + fileSystemData.name;
+		if (!isValidZfsDatasetName(path)) {
+			return { error: `Invalid dataset path: ${path}` };
+		}
+
 		let quota = '';
 		if (Number(fileSystemData.quota) == 0) {
 			quota = 'quota=none';
@@ -46,17 +59,16 @@ export async function createEncryptedDataset(fileSystemData : Dataset&DatasetCre
 			encryption : 'encryption=' + fileSystemData.encryption!,
 			keyformat: 'keyformat=passphrase',
 			keylocation: 'keylocation=prompt',
-			path : (fileSystemData.parent + '/' + fileSystemData.name),
-			passphrase : passphrase!,
+			path,
 		}
-		const state = useSpawn(['/usr/bin/env', 'python3', '-c', create_encrypted_dataset_script, args.cmd, args.atime, args.case, args.compress, args.dedup, args.dnode, args.xattr, args.record, args.quota, args.readonly, args.encryption, args.keyformat, args.keylocation, args.path, args.passphrase], { superuser: 'try'});
-
-		const output = await state.promise();
-		// console.log(output)
-		return output.stdout;
+		const stdout = await spawnWithStdin(
+			['/usr/bin/env', 'python3', '-c', create_encrypted_dataset_script, args.cmd, args.atime, args.case, args.compress, args.dedup, args.dnode, args.xattr, args.record, args.quota, args.readonly, args.encryption, args.keyformat, args.keylocation, args.path],
+			passphrase ?? ''
+		);
+		return stdout;
 		
-	} catch (state) {
-		const errorMessage = errorString(state);
+	} catch (state: any) {
+		const errorMessage = state?.message || errorString(state);
 		console.error(errorMessage);
 		return { error: errorMessage };
 	}
@@ -64,13 +76,17 @@ export async function createEncryptedDataset(fileSystemData : Dataset&DatasetCre
 
 export async function changePassphrase(fileSystemName : string, newPassphrase : string) {
 	try {
-		const state = useSpawn(['/usr/bin/env', 'python3', '-c', change_passphrase_script, fileSystemName, newPassphrase], { superuser: 'try'});
-		const output = await state.promise();
-		// console.log(output);
+		if (!isValidZfsDatasetName(fileSystemName)) {
+			return { error: `Invalid dataset name: ${fileSystemName}` };
+		}
+		const stdout = await spawnWithStdin(
+			['/usr/bin/env', 'python3', '-c', change_passphrase_script, fileSystemName],
+			newPassphrase
+		);
 
-		return output.stdout;
-	} catch (state) {
-		const errorMessage = errorString(state);
+		return stdout;
+	} catch (state: any) {
+		const errorMessage = state?.message || errorString(state);
 		console.error(errorMessage);
 		return { error: errorMessage };
 	}
@@ -78,15 +94,15 @@ export async function changePassphrase(fileSystemName : string, newPassphrase : 
 
 export async function isPassphraseValid(fileSystemName : string, passphrase : string) {
 	try {
-		const state = useSpawn(['/usr/bin/env', 'python3', '-c', validate_passphrase_script, fileSystemName, passphrase], { superuser: 'try'});
-		const output = await state.promise();
-		// console.log(`fileSystemName: ${fileSystemName}, pass: ${passphrase}, function call output: ${output.stdout}`);
-
-		if (output.stdout!.includes('true')) {
-			return true;
-		} else {
+		if (!isValidZfsDatasetName(fileSystemName)) {
 			return false;
 		}
+		const stdout = await spawnWithStdin(
+			['/usr/bin/env', 'python3', '-c', validate_passphrase_script, fileSystemName],
+			passphrase
+		);
+
+		return stdout.trim().toLowerCase() === 'true';
 
 	} catch (state) {
 		console.error(errorString(state));
@@ -96,6 +112,10 @@ export async function isPassphraseValid(fileSystemName : string, passphrase : st
 
 export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 	try {
+		if (!isValidZfsDatasetName(fileSystemData.name)) {
+			return { error: `Invalid dataset name: ${fileSystemData.name}` };
+		}
+
 		let cmdString = ['zfs', 'set'];
 
 		const hasProperties = hasChanges(fileSystemData);
@@ -146,6 +166,9 @@ export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 				}
 			}
 			if (fileSystemData.mountpoint) {
+				if (!isValidMountpoint(fileSystemData.mountpoint)) {
+					return { error: `Invalid mountpoint: ${fileSystemData.mountpoint}` };
+				}
 				cmdString.push('mountpoint=' + fileSystemData.mountpoint);
 			}
 			if (fileSystemData.canmount) {
@@ -153,13 +176,10 @@ export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 			}
 
 			cmdString.push(fileSystemData.name);
-	
-			// console.log("configure cmdString:" , cmdString);
 			
 			const state = useSpawn(cmdString);
 			const output = await state.promise();
 
-			// console.log(output)
 			return output.stdout;
 
 		} else {
@@ -175,6 +195,10 @@ export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 
 export async function destroyDataset(fileSystemData : ZFSFileSystemInfo, forceDestroy? : boolean, destroyChildren?: boolean, destroyDependents?: boolean) {
 	try {
+		if (!isValidZfsDatasetName(fileSystemData.name)) {
+			return { error: `Invalid dataset name: ${fileSystemData.name}` };
+		}
+
 		let cmdString = ['zfs', 'destroy'];
 
 		if (destroyDependents) {
@@ -189,12 +213,9 @@ export async function destroyDataset(fileSystemData : ZFSFileSystemInfo, forceDe
 			cmdString.push('-r');
 		}
 
-		cmdString.push(fileSystemData.name)
-		// console.log("destroy cmdString:" , cmdString);
+		cmdString.push('--', fileSystemData.name);
 		const state = useSpawn(cmdString);
-		// console.log("state: ", state)
 		const output = await state.promise();
-		// console.log(output)
 		return output.stdout;
 	} catch (state) {
 		const errorMessage = errorString(state);
@@ -205,18 +226,20 @@ export async function destroyDataset(fileSystemData : ZFSFileSystemInfo, forceDe
 
 export async function unmountFileSystem(fileSystemData: ZFSFileSystemInfo, forceUnmount?: boolean) {
 	try {
+		if (!isValidZfsDatasetName(fileSystemData.name)) {
+			return { error: `Invalid dataset name: ${fileSystemData.name}` };
+		}
+
 		let cmdString = ['zfs', 'unmount'];
 		
 		if (forceUnmount) {
 			cmdString.push('-f');
 		}
 
-		cmdString.push(fileSystemData.name);
+		cmdString.push('--', fileSystemData.name);
 
-		// console.log("***\ncmdString:", cmdString, "\n***");
 		const state = useSpawn(cmdString);
 		const output = await state.promise();
-		// console.log(output)
 		return output.stdout;
 	} catch (state) {
 		const errorMessage = errorString(state);
@@ -227,18 +250,20 @@ export async function unmountFileSystem(fileSystemData: ZFSFileSystemInfo, force
 
 export async function mountFileSystem(fileSystemData: ZFSFileSystemInfo, forceMount?: boolean) {
 	try {
+		if (!isValidZfsDatasetName(fileSystemData.name)) {
+			return { error: `Invalid dataset name: ${fileSystemData.name}` };
+		}
+
 		let cmdString = ['zfs', 'mount'];
 		
 		if (forceMount) {
 			cmdString.push('-f');
 		}
 
-		cmdString.push(fileSystemData.name)
+		cmdString.push('--', fileSystemData.name);
 
-		// console.log("***\ncmdString:", cmdString, "\n***");
 		const state = useSpawn(cmdString);
 		const output = await state.promise();
-		// console.log(output)
 		return output.stdout;
 	} catch (state) {
 		const errorMessage = errorString(state);
@@ -249,13 +274,13 @@ export async function mountFileSystem(fileSystemData: ZFSFileSystemInfo, forceMo
 
 export async function lockFileSystem(fileSystemData: ZFSFileSystemInfo) {
 	try {
-		let cmdString = ['zfs', 'unload-key'];
+		if (!isValidZfsDatasetName(fileSystemData.name)) {
+			return { error: `Invalid dataset name: ${fileSystemData.name}` };
+		}
 
-		cmdString.push(fileSystemData.name);
-		// console.log("***\ncmdString:", cmdString, "\n***");
+		let cmdString = ['zfs', 'unload-key', '--', fileSystemData.name];
 		const state = useSpawn(cmdString);
 		const output = await state.promise();
-		// console.log(output)
 		return output.stdout;
 	} catch (state) {
 		const errorMessage = errorString(state);
@@ -266,12 +291,16 @@ export async function lockFileSystem(fileSystemData: ZFSFileSystemInfo) {
 
 export async function unlockFileSystem(fileSystemData: ZFSFileSystemInfo, passphrase : string) {
 	try {
-		const state = useSpawn(['/usr/bin/env', 'python3', '-c', unlock_dataset_script, fileSystemData.name, passphrase], { superuser: 'try'});
-		const output = await state.promise();
-		// console.log(output);
-		return output.stdout;
-	} catch (state) {
-		const errorMessage = errorString(state);
+		if (!isValidZfsDatasetName(fileSystemData.name)) {
+			return { error: `Invalid dataset name: ${fileSystemData.name}` };
+		}
+		const stdout = await spawnWithStdin(
+			['/usr/bin/env', 'python3', '-c', unlock_dataset_script, fileSystemData.name],
+			passphrase
+		);
+		return stdout;
+	} catch (state: any) {
+		const errorMessage = state?.message || errorString(state);
 		console.error(errorMessage);
 		return { error: errorMessage };
 	}
@@ -279,6 +308,13 @@ export async function unlockFileSystem(fileSystemData: ZFSFileSystemInfo, passph
 
 export async function renameFileSystem(oldPath, newPath, forceUnmount?, createParent?) {
 	try {
+		if (!isValidZfsDatasetName(oldPath)) {
+			return { error: `Invalid dataset name: ${oldPath}` };
+		}
+		if (!isValidZfsDatasetName(newPath)) {
+			return { error: `Invalid new dataset name: ${newPath}` };
+		}
+
 		let cmdString = ['zfs', 'rename'];
 
 		if (createParent) {
@@ -289,13 +325,10 @@ export async function renameFileSystem(oldPath, newPath, forceUnmount?, createPa
 			cmdString.push('-f');
 		}
 
-		cmdString.push(oldPath);
-		cmdString.push(newPath);
+		cmdString.push('--', oldPath, newPath);
 
-		// console.log("***\ncmdString:", cmdString, "\n***");
 		const state = useSpawn(cmdString);
 		const output = await state.promise();
-		// console.log(output)
 		return output.stdout;
 	} catch (state) {
 		const errorMessage = errorString(state);

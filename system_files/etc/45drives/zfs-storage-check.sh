@@ -2,11 +2,19 @@
 
 THRESHOLD=${THRESHOLD:-80}
 DBUS_CLIENT="/opt/45drives/houston/houston-notify"
-LOG_FILE="/tmp/zfs_storage_alert.log"
 STATE_FILE="/var/lib/45drives/zfs_alert_state.json"
+LOG_TAG="houston-zfs-storage-alert"
+
+log_msg() {
+  logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true
+}
+
+if ! command -v jq >/dev/null 2>&1; then
+  log_msg "[ERROR] jq is required to read/write the ZFS alert state"
+  exit 1
+fi
 
 mkdir -p "$(dirname "$STATE_FILE")"
-exec >> "$LOG_FILE" 2>&1
 
 echo "---- $(date) ----"
 
@@ -27,6 +35,11 @@ while read -r pool cap; do
     echo "[INFO] Checking pool '$pool': $cap used (threshold: $THRESHOLD%)"
 
     was_alerted=${ALERTED[$pool]:-0}
+    if ! [[ "$cap_val" =~ ^[0-9]+$ ]]; then
+        log_msg "[WARN] Pool '$pool' returned non-numeric capacity '$cap'; leaving alert state unchanged"
+        NEW_STATE["$pool"]=$was_alerted
+        continue
+    fi
 
     if [ "$cap_val" -ge "$THRESHOLD" ]; then
         if [ "$was_alerted" -eq 0 ]; then
@@ -79,11 +92,22 @@ EOF
             echo "[INFO] Sending notification to Houston DBus..."
             echo "$FORWARD_MESSAGE" | jq .
 
-            python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE"
+            NOTIFY_OUT=$(python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" 2>&1)
+            NOTIFY_STATUS=$?
+            if [ -n "$NOTIFY_OUT" ]; then
+                log_msg "$NOTIFY_OUT"
+            fi
+            if [ "$NOTIFY_STATUS" -eq 0 ]; then
+                log_msg "[INFO] Notification sent for pool '$pool'"
+                NEW_STATE["$pool"]=1
+            else
+                log_msg "[ERROR] Notification failed for pool '$pool' (exit $NOTIFY_STATUS); will retry next run"
+                NEW_STATE["$pool"]=0
+            fi
         else
             echo "[SKIP] Pool '$pool' already alerted above threshold."
+            NEW_STATE["$pool"]=1
         fi
-        NEW_STATE["$pool"]=1
     else
         echo "[INFO] Pool '$pool' is below threshold. Clearing alert flag."
         NEW_STATE["$pool"]=0

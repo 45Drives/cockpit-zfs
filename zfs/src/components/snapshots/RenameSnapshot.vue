@@ -1,5 +1,5 @@
 <template>
-    <OldModal :isOpen="showRenameSnapModal" @close="showRenameSnapModal = false" :marginTop="'mt-28'" :width="'w-4/12'" :minWidth="'min-w-4/12'" :closeOnBackgroundClick="false">
+    <OldModal :isOpen="showRenameSnapModal" @close="showRenameSnapModal = false" :marginTop="'mt-28'" :width="'w-full max-w-2xl'" :minWidth="'min-w-0'" :closeOnBackgroundClick="false">
         <template v-slot:title>
             <legend class="flex justify-center">Rename Snapshot</legend>
         </template>
@@ -16,7 +16,7 @@
                     <div class="flex flex-row justify-between">
                         <label :for="getIdKey('set-name-creation-date')" class="mt-2 mr-2 block text-sm font-medium leading-6 text-default">Creation Date</label>
                         <Switch v-model="creationDate" :id="getIdKey('set-name-creation-date')" :class="[creationDate! ? 'bg-primary' : 'bg-accent', 'mt-2 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Use creation date as the new name</span>
                             <span :class="[creationDate! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span :class="[creationDate! ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in', 'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity']" aria-hidden="true">
                                     <svg class="h-3 w-3 text-muted" fill="none" viewBox="0 0 12 12">
@@ -36,7 +36,7 @@
                 <!-- New Name -->
                 <div class="mt-2 col-span-1">
                     <label :for="getIdKey('new-name')" class="mt-1 block text-sm font-medium leading-6 text-default">New Name</label>
-                    <input v-if="creationDate" disabled :id="getIdKey('new-name')" type="text" v-model="newName" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default placeholder:text-muted sm:text-sm sm:leading-6" :placeholder="`${convertRawTimestampToString(props.snapshot.properties.creation.rawTimestamp)}`" />
+                    <input v-if="creationDate" disabled :id="getIdKey('new-name')" type="text" v-model="newName" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default placeholder:text-muted sm:text-sm sm:leading-6" :placeholder="creationDateName" />
                     <input v-else :id="getIdKey('new-name')" type="text" v-model="newName" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default placeholder:text-muted sm:text-sm sm:leading-6" placeholder="New Name" />
                 </div>
 
@@ -45,7 +45,7 @@
                     <div class="flex flex-row justify-between">
                         <label :for="getIdKey('rename-children')" class="mt-2 mr-2 block text-sm font-medium leading-6 text-default">Rename child snapshots with same name</label>
                         <Switch v-model="renameChildSnaps" :id="getIdKey('rename-children')" :class="[renameChildSnaps! ? 'bg-primary' : 'bg-accent', 'mt-2 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Rename child snapshots with the same name</span>
                             <span :class="[renameChildSnaps! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span :class="[renameChildSnaps! ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in', 'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity']" aria-hidden="true">
                                     <svg class="h-3 w-3 text-muted" fill="none" viewBox="0 0 12 12">
@@ -66,7 +66,7 @@
         <template v-slot:footer>
             <div class="w-full grid grid-rows-2">
                 <div class="w-full row-start-1">
-                    <p class="text-danger" v-if="nameFeedback">{{ nameFeedback }}</p>
+                    <p class="text-danger" role="alert" v-if="nameFeedback">{{ nameFeedback }}</p>
                 </div>
                 <div class="button-group-row justify-between">
                     <button @click="showRenameSnapModal = false" :id="getIdKey('confirm-rename-no')" name="rename-button-no" class="btn btn-secondary object-left justify-start h-fit">Cancel</button>
@@ -87,12 +87,10 @@
     </OldModal>
 </template>
 <script setup lang="ts">
-import { ref, Ref, inject } from 'vue';
-import { convertRawTimestampToString } from '../../composables/helpers';
-import { renameSnapshot } from '../../composables/snapshots';
+import { ref, Ref, inject, onMounted } from 'vue';
+import { getHostSnapshotTimestamp, renameSnapshot } from '../../composables/snapshots';
 import { Switch } from '@headlessui/vue';
 import OldModal from '../common/OldModal.vue';
-import {ZFSFileSystemInfo} from "../../../../houston-common/houston-common-lib/lib/managers/index"
 import { pushNotification, Notification } from '@45drives/houston-common-ui';
 import { Snapshot } from '../../types';
 
@@ -105,7 +103,7 @@ interface RenameSnapshotProps {
 
 const props = defineProps<RenameSnapshotProps>();
 const showRenameSnapModal = inject<Ref<boolean>>('show-rename-snap-modal')!;
-const datasets = inject<Ref<ZFSFileSystemInfo[]>>('datasets')!;
+const snapshots = inject<Ref<Snapshot[]>>('snapshots')!;
 const truncateText = inject<Ref<string>>('style-truncate-text')!;
 
 const renaming = inject<Ref<boolean>>('renaming')!;
@@ -116,22 +114,34 @@ const parentFS = ref(props.snapshot.dataset!);
 const newName = ref('');
 const creationDate = ref(false);
 const renameChildSnaps = ref(false);
+const creationDateName = ref('');
+
+onMounted(async () => {
+    creationDateName.value = await getHostSnapshotTimestamp(props.snapshot.properties.creation.rawTimestamp) ?? '';
+});
 
 async function renameBtn() {
     if (creationDate.value == true) {
-        newName.value = convertRawTimestampToString(props.snapshot.properties.creation.rawTimestamp);
+        if (!creationDateName.value) {
+            creationDateName.value = await getHostSnapshotTimestamp(props.snapshot.properties.creation.rawTimestamp) ?? '';
+        }
+        if (!creationDateName.value) {
+            nameFeedback.value = 'Could not read the snapshot creation time from the host.';
+            return;
+        }
+        newName.value = creationDateName.value;
     }
 
     if (nameCheck(newName.value, parentFS.value)) {   
         renaming.value = true;
 
         try {
-			const output: any = await renameSnapshot(props.snapshot.name, newName.value);
+			const output: any = await renameSnapshot(props.snapshot.name, newName.value, renameChildSnaps.value);
  
 			if (output == null || output.error) {
 				const errorMessage = output?.error || 'Unknown error';
 				renaming.value = false;
-                pushNotification(new Notification('Rename Dataset Failed', `${props.snapshot.name} was not renamed: ${errorMessage}`, 'error', 5000));
+                pushNotification(new Notification('Rename Snapshot Failed', `${props.snapshot.name} was not renamed: ${errorMessage}`, 'error', 5000));
 
 			} else {
                 confirmRename.value = true;
@@ -149,7 +159,7 @@ async function renameBtn() {
 const nameCheck = (snapshotName, fileSystemParent) => {
     let result = true;
     nameFeedback.value = '';
-    if (!creationDate) {
+    if (!creationDate.value) {
         if (snapshotName == '') {
             result = false;
             nameFeedback.value = 'Name cannot be empty.';
@@ -165,12 +175,12 @@ const nameCheck = (snapshotName, fileSystemParent) => {
         } else if (!snapshotName.match(/^[a-zA-Z0-9_.:-]*$/)) {
             result = false;
             nameFeedback.value = 'Name contains invalid characters.';
-        } else if (snapshotNameExists(snapshotName, fileSystemParent, datasets.value)) {
+        } else if (snapshotNameExists(snapshotName, fileSystemParent, snapshots.value)) {
             result = false;
             nameFeedback.value = `Name already exists in this location: ${fileSystemParent}.`;
         }
     } else {
-        if (snapshotNameExists(snapshotName, fileSystemParent, datasets.value)) {
+        if (snapshotNameExists(snapshotName, fileSystemParent, snapshots.value)) {
             result = false;
             nameFeedback.value = `Name already exists in this location: ${fileSystemParent}.`;
         }
@@ -179,18 +189,11 @@ const nameCheck = (snapshotName, fileSystemParent) => {
     return result;
 }
 
-function snapshotNameExists(snapshotName, fileSystemParent, datasets : ZFSFileSystemInfo[]) {
-	const newParentPath = fileSystemParent;
-	for (const dataset of datasets) {
-		const existingParentPath = dataset.parentFS;
-		const existingDatasetName = dataset.name.split('/').pop();
-	
-		if (existingParentPath === newParentPath && existingDatasetName === snapshotName) {
-			return true;
-		}
-	}
-
-	return false;
+function snapshotNameExists(snapshotName: string, fileSystemParent: string, snapshots: Snapshot[]) {
+	return snapshots.some((snapshot) =>
+		snapshot.dataset === fileSystemParent &&
+		snapshot.name.slice(snapshot.name.indexOf('@') + 1) === snapshotName
+	);
 }
 
 const getIdKey = (name: string) => `${name}`;

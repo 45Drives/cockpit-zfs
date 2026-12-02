@@ -4,6 +4,7 @@ import { ref, Ref, unref, type MaybeRef } from 'vue';
 import test_ssh_script from"../scripts/test-ssh.py?raw";
 import {VDevDisk, ZPool} from "@45drives/houston-common-lib";
 import { Activity } from '../types';
+import { isValidSshTarget, isValidZfsPoolName } from '../utils/validation';
 
 const { errorString, useSpawn } = legacy;
 
@@ -60,6 +61,13 @@ export const convertSizeToBytes = (size: string): number => {
 	const base = 1024;
 	const decimalBase = 1000; // Base for decimal sizes
 	// console.log('size:', size);
+
+	// ZFS-style sizes: bare bytes ("512") or single-letter binary units ("50M", "1.53G")
+	const zfsMatch = String(size).trim().match(/^(\d+(?:\.\d+)?)\s*([KMGTPEZ])?$/i);
+	if (zfsMatch) {
+		const exp = zfsMatch[2] ? 'KMGTPEZ'.indexOf(zfsMatch[2].toUpperCase()) + 1 : 0;
+		return parseFloat(zfsMatch[1]) * Math.pow(base, exp);
+	}
 
 	const match = size.trim().match(/(\d+\.?\d*)\s*([a-zA-Z]+)/i);
 	if (!match) {
@@ -473,11 +481,13 @@ export function checkInheritance(type: string, value : string, poolConfigOptions
 
 export async function testSSH(sshTarget) {
     try {
-        // console.log(`target: ${sshTarget}`);
-        const state = useSpawn(['/usr/bin/env', 'python3', '-c', test_ssh_script, sshTarget], { superuser: 'try' });
+        const target = typeof sshTarget === 'string' ? sshTarget.trim() : '';
+        if (!isValidSshTarget(target)) {
+            return false;
+        }
+        const state = useSpawn(['/usr/bin/env', 'python3', '-c', test_ssh_script, target], { superuser: 'try' });
 
         const output = await state.promise();
-        // console.log('testSSH output:', output);
 
         if (output.stdout!.includes('True')) {
 			return true;
@@ -770,8 +780,12 @@ export function truncateName(name : string, threshold : number) {
 
 
 export async function isPoolUpgradable(poolName: string) {
+	if (!isValidZfsPoolName(poolName)) {
+		console.error(`Invalid pool name: ${poolName}`);
+		return false;
+	}
 	try {
-		const state = useSpawn(['zpool', 'status', poolName], { superuser: 'try' });
+		const state = useSpawn(['zpool', 'status', '--', poolName], { superuser: 'try' });
 
 		const output = await state.promise();
 		// console.log('zpool status output:', output.stdout);

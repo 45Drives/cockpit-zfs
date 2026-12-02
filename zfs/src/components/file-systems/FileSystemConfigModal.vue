@@ -1,5 +1,5 @@
 <template>
-    <OldModal :isOpen="showFSConfig" @close="showFSConfig = false" :marginTop="'mt-28'" :width="'w-3/5'" :minWidth="'min-w-3/5'" :closeOnBackgroundClick="false">
+    <OldModal :isOpen="showFSConfig" @close="showFSConfig = false" :marginTop="'mt-8 sm:mt-28'" :width="'w-full max-w-3xl'" :minWidth="'min-w-0'" :closeOnBackgroundClick="false">
         <template v-slot:title>
             <legend class="flex justify-center">Configure File System</legend>
         </template>
@@ -19,9 +19,9 @@
                         <p>{{ upperCaseWord(props.filesystem.properties.caseSensitivity) }}</p>
                     </div>
                     <div class="mt-2">
-                        <label for="fs-config-readonly" :id="getIdKey('fs-config-readonly')" name="fs-config-readonly" class="mt-1 block text-sm leading-6 text-default">Read Only</label>
-                        <Switch v-model="fileSystemConfig.properties.isReadOnly" :id="getIdKey('fs-config-readonly')" :class="[fileSystemConfig.properties.isReadOnly! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                        <label :for="getIdKey('fs-config-readonly')" name="fs-config-readonly" class="mt-1 block text-sm leading-6 text-default">Read Only</label>
+                        <Switch v-model="fileSystemConfig.properties.isReadOnly" :id="getIdKey('fs-config-readonly')" aria-label="Read only" :class="[fileSystemConfig.properties.isReadOnly! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
+                            <span class="sr-only">Read only</span>
                             <span :class="[fileSystemConfig.properties.isReadOnly! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span :class="[fileSystemConfig.properties.isReadOnly! ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in', 'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity']" aria-hidden="true">
                                     <svg class="h-3 w-3 text-muted" fill="none" viewBox="0 0 12 12">
@@ -40,7 +40,8 @@
 
                 <div class="mt-2">
                     <label :for="getIdKey('fs-config-mountpoint')" name="fs-config-mountpoint" class="mt-1 block text-sm leading-6 text-default">Mountpoint</label>
-                    <input type="text" v-model="fileSystemConfig.mountpoint" name="fs-config-mountpoint" :id="getIdKey('fs-config-mountpoint')" class="mt-1 block w-full input-textlike bg-default" placeholder="Mountpoint" />
+                    <input type="text" v-model="fileSystemConfig.mountpoint" name="fs-config-mountpoint" :id="getIdKey('fs-config-mountpoint')" :aria-invalid="Boolean(mountpointFeedback)" :aria-describedby="mountpointFeedback ? getIdKey('mountpoint-error') : undefined" class="mt-1 block w-full input-textlike bg-default" placeholder="Mountpoint" />
+                    <p v-if="mountpointFeedback" :id="getIdKey('mountpoint-error')" role="alert" class="mt-1 text-sm text-danger">{{ mountpointFeedback }}</p>
                 </div>
                 <div class="mt-2">
                     <label :for="getIdKey('fs-config-can-mount')" class="bg-default block text-base leading-6 text-default">Can Mount</label>
@@ -253,8 +254,8 @@
             <div class="w-full grid grid-rows-2">
                 <div class="w-full row-start-1">
                     <div class="mt-2">
-                        <p class="text-danger" v-if="quotaFeedback">{{ quotaFeedback }}</p>
-                        <p class="text-danger" v-if="refreservationFeedback">{{ refreservationFeedback }}</p>
+                        <p class="text-danger" role="alert" v-if="quotaFeedback">{{ quotaFeedback }}</p>
+                        <p class="text-danger" role="alert" v-if="refreservationFeedback">{{ refreservationFeedback }}</p>
                     </div>
                 </div>
                 <div class="button-group-row w-full row-start-2 justify-between mt-2">
@@ -282,6 +283,7 @@ import OldModal from '../common/OldModal.vue';
 import { loadDatasets } from '../../composables/loadData';
 import { ZFSFileSystemInfo, ZPool } from '@45drives/houston-common-lib';
 import { pushNotification, Notification } from '@45drives/houston-common-ui';
+import { isValidMountpoint } from '../../utils/validation';
 import { FileSystemEditConfig } from '../../types';
 import type { ControlPlaneState } from '../../composables/useControlPlane';
 import { navigateToEncryptionManager } from '../../controlplane/controlplane-client';
@@ -311,6 +313,7 @@ function openEncryptionManager() {
 
 const quotaFeedback = ref('');
 const refreservationFeedback = ref('');
+const mountpointFeedback = ref('');
 const saving = ref(false);
 
 const fileSystemConfig = ref<ZFSFileSystemInfo>({
@@ -478,6 +481,12 @@ const checkSizes = () => {
     let result = true;
     quotaFeedback.value = '';
     refreservationFeedback.value = '';
+    mountpointFeedback.value = '';
+
+    if (!isValidMountpoint(fileSystemConfig.value.mountpoint)) {
+        result = false;
+        mountpointFeedback.value = 'Enter a safe absolute mountpoint, or use none or legacy.';
+    }
 
     //console.log('pools.value', pools.value);
     //console.log('filesystem.config.pool', fileSystemConfig.value.pool);
