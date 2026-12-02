@@ -1,3 +1,3 @@
-## zfs module 1.2.33-1
+## zfs module 1.3.0-1
 
-* Fixes some disk data display issues, adds replace disk for removed disks, fixes some notification rendering bugs
+* Updates bulk destroy snapshot to run properly for maximum speed/efficiency
