@@ -175,7 +175,7 @@
 							class="py-2 col-span-1 text-center flex flex-col">
 							<label class="flex flex-row items-center w-full h-full rounded-lg"
 								:class="checkboxSelectedAllClass">
-								<input type="checkbox" v-model="isSelectAllChecked" @change="toggleSelectAll"
+								<input type="checkbox" v-model="isSelectAllChecked" @change="toggleSelectAll" :disabled="operationRunning"
 									class="w-4 h-4 mr-2 text-success border-default rounded focus:ring-green-500 dark:focus:ring-green-600 focus:ring-2" />
 								Select All
 							</label>
@@ -228,7 +228,7 @@
 							<label
 								class="flex justify-center items-center w-full h-full py-2 rounded-lg border border-default bg-well"
 								:class="checkboxSelectedClass(snapshot.name)">
-								<input v-model="selectedForDestroy" type="checkbox" :value="snapshot.name"
+								<input v-model="selectedForDestroy" type="checkbox" :value="snapshot.name" :disabled="operationRunning"
 									class="w-4 h-4 text-success border-default rounded focus:ring-green-500 dark:focus:ring-green-600 focus:ring-2" />
 							</label>
 						</td>
@@ -352,7 +352,7 @@ import { ref, inject, Ref, provide, watch, onMounted, computed } from 'vue';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue';
 import { EllipsisVerticalIcon, ChevronUpIcon, ChevronDownIcon } from '@heroicons/vue/24/outline';
 import { loadSnapshotsInPool, loadSnapshotsInDataset } from '../../composables/loadData';
-import { destroySnapshot, rollbackSnapshot } from '../../composables/snapshots';
+import { destroySnapshot, destroySnapshotsBulk, rollbackSnapshot } from '../../composables/snapshots';
 import LoadingSpinner from '../common/LoadingSpinner.vue';
 import { ZPool,ZFSFileSystemInfo} from "@45drives/houston-common-lib"
 import { pushNotification, Notification } from '@45drives/houston-common-ui';
@@ -544,6 +544,7 @@ const bulkSnapDestroyMode = inject<Map<string, boolean>>('bulk-destroy-snaps')!;
 const selectedForDestroy = ref<string[]>([]);
 const showDestroyBulkSnapshotModal = ref(false);
 const confirmBulkDestroy = ref(false);
+const cancelBulkDestroy = ref(false);
 const destroyBulkSnapshotComponent = ref();
 const loadDestroyBulkSnapshotsComponent = async () => {
 	const module = await import('../common/UniversalConfirmation.vue');
@@ -562,37 +563,51 @@ const confirmThisBulkDestroy : ConfirmationCallback = () => {
 }
 
 const updateShowDestroyBulkSnapshot = (newVal) => {
+	if (!newVal && operationRunning.value) {
+		// User is closing modal while operation is running - trigger cancellation
+		cancelBulkDestroy.value = true;
+	}
 	showDestroyBulkSnapshotModal.value = newVal;
 }
 
 watch(confirmBulkDestroy, async (newVal, oldVal) => {
 	const destroyedSnaps: string[] = [];
-	const failedToDestroySnaps: string[] = [];
+	const failedToDestroySnaps: Array<{ snapshot: string, error: string }> = [];
 
 	if (confirmBulkDestroy.value == true) {
 		operationRunning.value = true;
 
-		bulkDestroyTotal.value = selectedForDestroy.value.length;
+		const snapshotsToDestroy = [...selectedForDestroy.value];
+		bulkDestroyTotal.value = snapshotsToDestroy.length;
 		bulkDestroyProcessed.value = 0;
 		bulkDestroyCurrent.value = null;
 
 		try {
-			let errorMessage;
+			// Reset cancellation flag
+			cancelBulkDestroy.value = false;
 
-			for (const snapshot of selectedForDestroy.value) {
-				bulkDestroyCurrent.value = snapshot;        // <- currently working on this one
+			const result = await destroySnapshotsBulk(
+				snapshotsToDestroy,
+				(current, total, currentSnapshot) => {
+					bulkDestroyProcessed.value = current;
+					bulkDestroyCurrent.value = currentSnapshot;
+				},
+				cancelBulkDestroy
+			);
 
-				const output: any = await destroySnapshot(snapshot, false, false);
-
-				if (output == null || output.error) {
-					errorMessage = output?.error || 'Unknown error';
-					failedToDestroySnaps.push(snapshot);
-				} else {
-					destroyedSnaps.push(snapshot);
-				}
-
-				bulkDestroyProcessed.value += 1;            // <- increment progress
+			if (result.cancelled) {
+				pushNotification(
+					new Notification(
+						'Operation Cancelled',
+						`Destroyed ${result.succeeded.length} of ${snapshotsToDestroy.length} snapshots before cancellation`,
+						'warning',
+						5000
+					)
+				);
 			}
+
+			destroyedSnaps.push(...result.succeeded);
+			failedToDestroySnaps.push(...result.failed);
 
 			await exitBulkDestroyMode();
 
@@ -607,7 +622,7 @@ watch(confirmBulkDestroy, async (newVal, oldVal) => {
 				pushNotification(
 					new Notification(
 						'Destroy Snapshots Failed',
-						`The folllowing snapshots were not destroyed: \n${failedToDestroySnaps.join(', ')}: ${errorMessage}`,
+						`The following snapshots were not destroyed:\n${failedToDestroySnaps.map(f => `${f.snapshot}: ${f.error}`).join('\n')}`,
 						'error',
 						5000
 					)
@@ -648,8 +663,7 @@ const isSelectAllChecked = ref(false);
 
 function toggleSelectAll() {
 	if (isSelectAllChecked.value) {
-		// Select all snapshots
-		selectedForDestroy.value = snapshotsInFilesystem.value.map(snapshot => snapshot.name);
+		selectedForDestroy.value = sortedSnapshotsInFilesystem.value.map(snapshot => snapshot.name);
 	} else {
 		// Deselect all snapshots
 		selectedForDestroy.value = [];

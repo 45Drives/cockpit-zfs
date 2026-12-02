@@ -121,6 +121,71 @@ export async function destroySnapshot(snapshotName, destroyChildrenSameName, des
     }
 }
 
+export async function destroySnapshotsBulk(
+    snapshotNames: string[],
+    onProgress?: (current: number, total: number, currentSnapshot: string | null) => void,
+    cancelSignal?: { value: boolean }
+): Promise<{ succeeded: string[], failed: Array<{ snapshot: string, error: string }>, cancelled: boolean }> {
+    const batchSize = 100;
+    const succeeded: string[] = [];
+    const failed: Array<{ snapshot: string, error: string }> = [];
+    const total = snapshotNames.length;
+    const datasets = new Map<string, string[]>();
+    let processed = 0;
+
+    for (const snapshot of snapshotNames) {
+        if (!isValidZfsSnapshotName(snapshot)) {
+            failed.push({ snapshot, error: `Invalid snapshot name: ${snapshot}` });
+            processed++;
+        } else {
+            const dataset = snapshot.slice(0, snapshot.indexOf('@'));
+            const names = datasets.get(dataset) ?? [];
+            names.push(snapshot);
+            datasets.set(dataset, names);
+        }
+    }
+
+    if (processed > 0) onProgress?.(processed, total, null);
+
+    for (const [dataset, names] of datasets) {
+        for (let i = 0; i < names.length; i += batchSize) {
+            if (cancelSignal?.value) return { succeeded, failed, cancelled: true };
+
+            const batch = names.slice(i, i + batchSize);
+            const target = `${dataset}@${batch.map(name => name.slice(dataset.length + 1)).join(',')}`;
+            onProgress?.(processed, total, target);
+
+            try {
+                await useSpawn(['zfs', 'destroy', '--', target]).promise();
+                succeeded.push(...batch);
+                processed += batch.length;
+            } catch (state) {
+                if (batch.length === 1) {
+                    failed.push({ snapshot: batch[0], error: errorString(state) });
+                    processed++;
+                } else {
+                    for (const snapshot of batch) {
+                        if (cancelSignal?.value) return { succeeded, failed, cancelled: true };
+                        onProgress?.(processed, total, snapshot);
+
+                        try {
+                            await useSpawn(['zfs', 'destroy', '--', snapshot]).promise();
+                            succeeded.push(snapshot);
+                        } catch (snapshotState) {
+                            failed.push({ snapshot, error: errorString(snapshotState) });
+                        }
+                        processed++;
+                        onProgress?.(processed, total, null);
+                    }
+                }
+            }
+            onProgress?.(processed, total, null);
+        }
+    }
+
+    return { succeeded, failed, cancelled: false };
+}
+
 export async function rollbackSnapshot(snapshot, destroyNewerSnaps, destroyAllNewer) {
     try {
         if (!isValidZfsSnapshotName(snapshot.name)) {
