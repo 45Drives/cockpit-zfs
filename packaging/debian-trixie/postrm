@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|purge)
+        if [ "$1" = purge ]; then
+            # Units live in /etc and are removed on purge; drop any enablement
+            # links left behind so systemd does not report a dangling unit
+            rm -f /etc/systemd/system/timers.target.wants/houston-zfs-storage-alert.timer
+        fi
+        if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+            systemctl reset-failed houston-zfs-storage-alert.timer houston-zfs-storage-alert.service >/dev/null 2>&1 || true
+            if [ "$1" = remove ] && systemctl cat zed.service >/dev/null 2>&1; then
+                systemctl try-restart zed.service || true
+            fi
+        fi
+        ;;
+    upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+esac
+
+exit 0

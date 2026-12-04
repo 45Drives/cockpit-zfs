@@ -11,7 +11,7 @@ A ZFS storage management module for [Cockpit](https://cockpit-project.org/). Man
 - **Python 3**
 - **python3-libzfs** (the Python bindings for libzfs — see [Building python3-libzfs](#building-python3-libzfs))
 
-> The module includes CLI-based fallbacks for environments where `python3-libzfs` cannot be installed. Core functionality (pools, VDev info, scrub/resilver status) will still work via `zpool` commands, but the full libzfs bindings are recommended for the best experience.
+> The module includes CLI-based fallbacks for environments where `python3-libzfs` cannot be installed. Core functionality (pools, datasets, snapshots, VDev info, scrub/resilver status) will still work via `zpool`/`zfs` commands, but the full libzfs bindings are recommended for the best experience.
 
 ## Installation from Package (Recommended)
 
