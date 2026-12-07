@@ -1,3 +1,9 @@
+cockpit-zfs (1.4.0-2jammy) jammy; urgency=medium
+
+  * Building new test package
+
+ -- Jordan Keough <jkeough@45drives.com>  Mon, 07 Dec 2026 07:17:43 -0400
+
 cockpit-zfs (1.4.0-1jammy) jammy; urgency=medium
 
   * Hardens ZFS operations and fixes snapshot transfer, naming, accessibility, and

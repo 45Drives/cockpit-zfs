@@ -1,3 +1,3 @@
-## zfs module 1.4.0-1
+## zfs module 1.4.0-2
 
-* Hardens ZFS operations and fixes snapshot transfer, naming, accessibility, and packaging issues.
+* Building new test package
