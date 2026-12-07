@@ -28,7 +28,7 @@ export async function getDatasets() {
         return datasets;
     } catch (state) {
         console.error(errorString(state));
-        return null;
+        return JSON.stringify({ error: errorString(state) });
     }
 }
 
@@ -151,16 +151,16 @@ export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 			if (fileSystemData.xattr) {
 				cmdString.push('xattr=' + fileSystemData.xattr);
 			}
-			if (fileSystemData.quota) {
+			if (fileSystemData.quota != null && String(fileSystemData.quota) !== '') {
 				if (Number(fileSystemData.quota) == 0) {
 					cmdString.push('quota=none');
 				} else {
 					cmdString.push('quota=' + fileSystemData.quota);
 				}
 			}
-			if (fileSystemData.refreservation) {
+			if (fileSystemData.refreservation != null && String(fileSystemData.refreservation) !== '') {
 				if (Number(fileSystemData.refreservation) == 0) {
-					cmdString.push('refreservation=off');
+					cmdString.push('refreservation=none');
 				} else {
 					cmdString.push('refreservation=' + fileSystemData.refreservation);
 				}
@@ -175,6 +175,7 @@ export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 				cmdString.push('canmount=' + fileSystemData.canmount);
 			}
 
+			if (cmdString.length === 2) return '';
 			cmdString.push(fileSystemData.name);
 			
 			const state = useSpawn(cmdString);
@@ -184,6 +185,7 @@ export async function configureDataset(fileSystemData : FileSystemEditConfig) {
 
 		} else {
 			console.log("There are no selected properties to change.");
+			return '';
 		}
 
 	} catch (state) {
