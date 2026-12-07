@@ -25,10 +25,11 @@ case "$1" in
             # Fresh install: enable the timer so it survives reboot, and start it now
             systemctl enable --now "$TIMER" || true
         else
-            # Upgrade: earlier releases started the timer without enabling it, so
-            # enable it here too, then restart it to pick up any unit changes
+            # Upgrade or reinstall after non-purge remove: dpkg passes the prior
+            # version in $2 in both cases, and prerm stopped/disabled the timer on
+            # remove, so re-enable and restart (not try-restart) so it is active now.
             systemctl enable "$TIMER" || true
-            systemctl try-restart "$TIMER" || true
+            systemctl restart "$TIMER" || true
         fi
 
         # Restart zed (ZFS Event Daemon) if present so it picks up updated zedlets
