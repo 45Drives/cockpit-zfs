@@ -16,7 +16,7 @@ def certified_profile_installed():
         return False
 
 
-_SIZE = r'[0-9]+(?:\.[0-9]+)?[KMGTP]?'
+_SIZE = r'[0-9]+(?:\.[0-9]+)?(?:[KMGTP](?:i?B)?|B)?'
 
 # Each positional -o argument must be exactly "<expected property>=<allowed value>".
 PROPERTY_RULES = {

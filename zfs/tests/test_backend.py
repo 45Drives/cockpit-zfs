@@ -101,6 +101,33 @@ class DiscoveryTests(unittest.TestCase):
         with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"blockdevices":[]}', "")):
             self.assertEqual(namespace["get_lsblk_disks"](), [])
 
+    def test_lsblk_excludes_loop_rom_and_optical_devices(self):
+        tree = ast.parse((SCRIPTS / "get-disks.py").read_text())
+        body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "get_lsblk_disks"]
+        namespace = {
+            "os": os,
+            "re": re,
+            "subprocess": subprocess,
+            "json": json,
+            "logger": MagicMock(),
+            "_map_by_vdev": lambda: {},
+            "_dev_base": lambda p: p,
+            "_has_partitions_for": lambda _: False,
+            "_fanout_smart_and_udev": lambda candidates: ({}, {}),
+        }
+        exec(compile(ast.Module(body=body, type_ignores=[]), "get-disks.py", "exec"), namespace)
+        payload = json.dumps({
+            "blockdevices": [
+                {"name": "/dev/sr0", "type": "rom", "size": "370K", "rota": True, "ro": True},
+                {"name": "/dev/loop0", "type": "loop", "size": "1G", "rota": False, "ro": False},
+                {"name": "/dev/zram0", "type": "disk", "size": "512M", "rota": False, "ro": False},
+                {"name": "/dev/vdb", "type": "disk", "size": "1G", "rota": True, "ro": False},
+            ]
+        })
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, payload, "")):
+            disks = namespace["get_lsblk_disks"]()
+        self.assertEqual([d["sd_path"] for d in disks], ["/dev/vdb"])
+
 
 class PoolParserTests(unittest.TestCase):
     def test_no_pools_and_failed_pool_query_are_distinct(self):
@@ -169,6 +196,34 @@ class EncryptionTests(unittest.TestCase):
         ]),
     ]
 
+    def test_encrypted_creation_accepts_record_sizes_offered_by_the_form(self):
+        source = (SCRIPTS.parents[1] / "src/components/pool-creation-wizard/FileSystem.vue").read_text()
+        select = re.search(r'<select v-model="newFileSystemConfig.properties.recordSize"[^>]*>(.*?)</select>', source, re.S).group(1)
+        sizes = [value for value in re.findall(r'<option value="([^"]+)"', select) if value != "inherited"]
+        self.assertTrue(sizes)
+        create = runpy.run_path(str(SCRIPTS / "create-encrypted-dataset.py"))["create_encrypted_dataset"]
+        for size in sizes:
+            with self.subTest(recordsize=size):
+                arguments = self.OPERATIONS[2][2].copy()
+                arguments[6] = f"recordsize={size}"
+                process = MagicMock(returncode=0)
+                process.communicate.return_value = (b"", b"")
+                with patch.dict(create.__globals__, {"certified_profile_installed": lambda: False}), patch.object(subprocess, "Popen", return_value=process) as popen:
+                    create(*arguments)
+                self.assertIn(f"recordsize={size}", popen.call_args.args[0])
+                self.assertEqual(process.communicate.call_args.kwargs["input"], arguments[-1])
+
+    def test_encrypted_creation_rejects_malformed_size_suffixes_before_spawning(self):
+        create = runpy.run_path(str(SCRIPTS / "create-encrypted-dataset.py"))["create_encrypted_dataset"]
+        for size in ["128KiBB", "4ki", "-4KiB", "128KiB;touch /tmp/invalid", "128KiB\n"]:
+            with self.subTest(recordsize=size):
+                arguments = self.OPERATIONS[2][2].copy()
+                arguments[6] = f"recordsize={size}"
+                with patch.dict(create.__globals__, {"certified_profile_installed": lambda: False}), patch.object(subprocess, "Popen") as popen:
+                    with self.assertRaisesRegex(ValueError, "Invalid value for recordsize"):
+                        create(*arguments)
+                popen.assert_not_called()
+
     def test_failed_zfs_commands_exit_nonzero_and_pass_key_via_stdin(self):
         for filename, name, arguments in self.OPERATIONS:
             with self.subTest(operation=name):
@@ -212,6 +267,35 @@ class EncryptionTests(unittest.TestCase):
                 with patch.dict(main.__globals__, {operation: called}), patch.object(sys, "argv", [filename] + arguments), patch.object(sys, "stdin", stdin), contextlib.redirect_stdout(io.StringIO()):
                     main()
                 self.assertEqual(called.call_args.args[-1], secret)
+
+
+class PackagingTests(unittest.TestCase):
+    def test_rpm_install_and_upgrade_enable_and_start_storage_alert_timer(self):
+        systemctl_stub = """
+enabled=0
+systemctl() {
+    case "$1" in
+        daemon-reload) ;;
+        enable)
+            enabled=1
+            if [ "$2" = "--now" ]; then active=1; fi
+            ;;
+        restart) active=1 ;;
+        try-restart) ;;
+        cat) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+"""
+        for distro in ["rocky-el8", "rocky-el9"]:
+            spec = (SCRIPTS.parents[2] / "packaging" / distro / "main.spec.j2").read_text()
+            post = spec.split("\n%post\n", 1)[1].split("\n%preun\n", 1)[0]
+            for operation in ["1", "2"]:
+                for active in [0, 1]:
+                    with self.subTest(distro=distro, operation=operation, initially_active=active):
+                        script = f"active={active}\n" + systemctl_stub + post + '\nprintf "%s %s\\n" "$enabled" "$active"\n'
+                        result = subprocess.run(["bash", "-s", "--", operation], input=script, capture_output=True, text=True, check=True)
+                        self.assertEqual(result.stdout.strip(), "1 1")
 
 
 class SyntaxTests(unittest.TestCase):

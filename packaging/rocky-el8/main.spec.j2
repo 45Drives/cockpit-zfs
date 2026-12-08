@@ -42,7 +42,7 @@ else
     # Upgrade: earlier releases started the timer without enabling it, so
     # enable it here too, then restart it to pick up any unit changes
     systemctl enable houston-zfs-storage-alert.timer || true
-    systemctl try-restart houston-zfs-storage-alert.timer || true
+    systemctl restart houston-zfs-storage-alert.timer || true
 fi
 
 # Restart zed (ZFS Event Daemon) if present so it picks up updated zedlets

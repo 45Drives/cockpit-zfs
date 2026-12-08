@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadFunction } from './source-loader.mjs';
+import { stripTypeScriptTypes } from 'node:module';
+import { loadFunction, sourceFor } from './source-loader.mjs';
 
 const formatSnapshotCreation = loadFunction('composables/helpers.ts', 'formatSnapshotCreation');
 
@@ -65,6 +66,62 @@ test('all snapshot loaders format the numeric creation epoch, never backend date
         assert.equal(snapshots.value[0].name, snapshot.name);
     }
     assert.equal(snapshot.properties.creation.parsed, 'ambiguous backend date');
+});
+
+test('creation-date snapshot renaming uses the epoch from every loader on mount and retry', async () => {
+    const epoch = '1791316825';
+    const stamp = '2026.10.06-16.00.25';
+    const rawSnapshot = {
+        name: 'tank/data@original', snapshot_name: 'original', dataset: 'tank/data', pool: 'tank',
+        properties: {
+            guid: { value: '123' }, creation: { rawvalue: epoch, value: 'host date' },
+            clones: { parsed: [] }, referenced: {}, used: {},
+        },
+    };
+    const source = sourceFor('components/snapshots/RenameSnapshot.vue');
+    const setup = stripTypeScriptTypes(source.slice(source.indexOf('const parentFS ='), source.indexOf('const getIdKey =')));
+    const logger = { log() {}, error() {} };
+    for (const loader of ['loadSnapshots', 'loadSnapshotsInPool', 'loadSnapshotsInDataset']) {
+        const fetch = async () => ({ 'tank/data': [rawSnapshot] });
+        const load = loadFunction('composables/loadData.ts', loader, {
+            getSnapshots: fetch, getSnapshotsOfPool: fetch, getSnapshotsOfDataset: fetch,
+            formatSnapshotCreation, console: logger,
+        });
+        const snapshots = { value: [] };
+        assert.equal(await load(snapshots, 'tank', null, null), true);
+        for (const retry of [false, true]) {
+            const dateCommands = [];
+            const renameCalls = [];
+            let mounted;
+            const deps = {
+                ref: value => ({ value }), props: { snapshot: snapshots.value[0] }, snapshots,
+                renaming: { value: false }, confirmRename: { value: false },
+                showRenameSnapModal: { value: true }, nameFeedback: { value: '' },
+                onMounted: callback => { mounted = callback; },
+                getHostSnapshotTimestamp: loadFunction('composables/snapshots.ts', 'getHostSnapshotTimestamp', {
+                    useSpawn: argv => {
+                        dateCommands.push(argv);
+                        return { promise: async () => ({ stdout: retry && dateCommands.length === 1 ? '' : stamp }) };
+                    },
+                    console: logger,
+                }),
+                renameSnapshot: async (...args) => { renameCalls.push(args); return ''; },
+                pushNotification() {}, Notification: class {}, console: logger,
+            };
+            const modal = new Function(...Object.keys(deps), `${setup}\nreturn { renameBtn, creationDate, creationDateName };`)(...Object.values(deps));
+            await mounted();
+            assert.equal(modal.creationDateName.value, retry ? '' : stamp, loader);
+            modal.creationDate.value = true;
+            await modal.renameBtn();
+            assert.equal(dateCommands.length, retry ? 2 : 1, loader);
+            for (const command of dateCommands) {
+                assert.deepEqual(command, ['date', '-d', `@${epoch}`, '+%Y.%m.%d-%H.%M.%S']);
+            }
+            assert.deepEqual(renameCalls, [['tank/data@original', stamp, false]], loader);
+            assert.equal(deps.nameFeedback.value, '');
+            assert.equal(deps.confirmRename.value, true);
+        }
+    }
 });
 
 function refreshFixture(loader) {

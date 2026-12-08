@@ -117,13 +117,13 @@ const renameChildSnaps = ref(false);
 const creationDateName = ref('');
 
 onMounted(async () => {
-    creationDateName.value = await getHostSnapshotTimestamp(props.snapshot.properties.creation.rawTimestamp) ?? '';
+    creationDateName.value = await getHostSnapshotTimestamp(props.snapshot.creationTimestamp) ?? '';
 });
 
 async function renameBtn() {
     if (creationDate.value == true) {
         if (!creationDateName.value) {
-            creationDateName.value = await getHostSnapshotTimestamp(props.snapshot.properties.creation.rawTimestamp) ?? '';
+            creationDateName.value = await getHostSnapshotTimestamp(props.snapshot.creationTimestamp) ?? '';
         }
         if (!creationDateName.value) {
             nameFeedback.value = 'Could not read the snapshot creation time from the host.';

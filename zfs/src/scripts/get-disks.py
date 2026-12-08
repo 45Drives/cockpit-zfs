@@ -746,7 +746,8 @@ def get_lsblk_disks(nvme_only=False):
                 continue
             if nvme_only and "nvme" not in name:
                 continue
-            if device.get("type","").lower() == "loop":
+            dtype = (device.get("type") or "").lower()
+            if dtype in ("loop", "rom") or re.match(r"^(sr|zram|ram)\d+$", os.path.basename(name)):
                 continue
             candidates.append(device)
 
