@@ -45,3 +45,33 @@ test('real inventory loaders explicitly distinguish success from failure', async
     responses.datasets = null;
     assert.equal(await loadDatasets({ value: [] }), false);
 });
+
+test('snapshot loaders retain inventory and empty-state flags on discovery failure', async () => {
+    for (const name of ['loadSnapshots', 'loadSnapshotsInPool', 'loadSnapshotsInDataset']) {
+        let response;
+        const errors = [];
+        const fetch = async () => response;
+        const load = loadFunction('composables/loadData.ts', name, {
+            getSnapshots: fetch, getSnapshotsOfPool: fetch, getSnapshotsOfDataset: fetch,
+            console: { log() {}, error(...args) { errors.push(args); } },
+        });
+        const previous = [{ name: 'tank/data@existing' }];
+        const snapshots = { value: previous };
+        const notFound = { value: false };
+        const found = { value: true };
+        for (response of [null, { error: 'permission denied' }]) {
+            assert.equal(await load(snapshots, 'tank/data', notFound, found), false);
+            assert.equal(snapshots.value, previous);
+            assert.equal(notFound.value, false);
+            assert.equal(found.value, true);
+        }
+        assert.equal(errors.length, 2);
+        response = {};
+        assert.equal(await load(snapshots, 'tank/data', notFound, found), true);
+        assert.deepEqual(snapshots.value, []);
+        if (name === 'loadSnapshotsInDataset') {
+            assert.equal(notFound.value, true);
+            assert.equal(found.value, false);
+        }
+    }
+});

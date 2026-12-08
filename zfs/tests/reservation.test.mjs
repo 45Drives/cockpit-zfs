@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadFunction, loadManagerMethod } from './source-loader.mjs';
+import { stripTypeScriptTypes } from 'node:module';
+import { loadFunction, loadManagerMethod, sourceFor } from './source-loader.mjs';
+
+test('dataset configuration permits unchanged protected mountpoints but rejects newly selected ones', async () => {
+    const validation = stripTypeScriptTypes(sourceFor('utils/validation.ts').replace(/^export /gm, ''));
+    const isValidMountpoint = new Function(`${validation}\nreturn isValidMountpoint;`)();
+    const source = sourceFor('components/file-systems/FileSystemConfigModal.vue');
+    const start = source.indexOf('const checkSizes = () => {');
+    assert.ok(start >= 0);
+    const code = stripTypeScriptTypes(source.slice(start, source.indexOf('\n}', start) + 2));
+    for (const original of ['/', '/usr/local', '/tank/data']) {
+        const properties = { quota: { raw: '', value: 'none' }, refreservation: { raw: '', value: 'none' }, compression: 'lz4' };
+        const props = { filesystem: { mountpoint: original, properties: { ...properties, compression: 'off' } } };
+        const config = { mountpoint: original, pool: 'tank', properties };
+        const mountpointFeedback = { value: '' };
+        const dependencies = {
+            fileSystemConfig: { value: config }, props, isValidMountpoint, mountpointFeedback,
+            quotaFeedback: { value: '' }, refreservationFeedback: { value: '' },
+            pools: { value: [{ name: 'tank' }] },
+        };
+        const check = new Function(...Object.keys(dependencies), `${code}\nreturn checkSizes;`)(...Object.values(dependencies));
+        assert.equal(check(), true, original);
+        const updatedProperties = {};
+        const changes = loadFunction('components/file-systems/FileSystemConfigModal.vue', 'checkForChanges', {
+            props, updatedProperties, newChangesToFileSystem: { value: {} },
+        });
+        await changes(config);
+        assert.equal(updatedProperties.compression, 'lz4');
+        assert.ok(!Object.hasOwn(updatedProperties, 'mountpoint'));
+        for (const mountpoint of ['/', '/usr/bin', '/tank/../etc', 'relative']) {
+            if (mountpoint === original) continue;
+            config.mountpoint = mountpoint;
+            assert.equal(check(), false, `${original} -> ${mountpoint}`);
+            assert.ok(mountpointFeedback.value);
+        }
+        for (const mountpoint of ['/srv/data', 'none', 'legacy']) {
+            config.mountpoint = mountpoint;
+            assert.equal(check(), true, mountpoint);
+            assert.equal(mountpointFeedback.value, '');
+        }
+    }
+});
 
 const dependencies = {
     validateZfsName: name => assert.ok(name), ValueError: Error, unwrap: result => result,

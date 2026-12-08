@@ -196,7 +196,7 @@ def main():
             print(json.dumps(snapshots_from_cli(dataset_filter), indent=4))
         except Exception as e:
             print(f"Warning: zfs CLI fallback failed: {e}", file=sys.stderr)
-            print(json.dumps({}, indent=4))
+            print(json.dumps({"error": str(e)}))
         return
 
     if command == 'all':

@@ -1,6 +1,7 @@
 import ast
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -24,6 +25,40 @@ def discovery_functions():
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_cli_inventory_failures_return_error_envelopes(self):
+        for filename, arguments, query_count in [
+            ("get-datasets.py", [], 2),
+            ("get-snapshots.py", ["all"], 3),
+            ("get-snapshots.py", ["dataset:tank/data"], 3),
+            ("get-snapshots.py", ["pool:tank"], 3),
+        ]:
+            with patch.dict(sys.modules, {"libzfs": None}):
+                main = runpy.run_path(str(SCRIPTS / filename))["main"]
+            for failed_query in range(query_count):
+                with self.subTest(script=filename, arguments=arguments, failed_query=failed_query):
+                    responses = [subprocess.CompletedProcess([], 0, "tank/data\n", "")] * failed_query
+                    responses.append(subprocess.CalledProcessError(1, ["zfs"], stderr="permission denied"))
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with patch.object(subprocess, "run", side_effect=responses), patch.object(sys, "argv", [filename] + arguments), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        main()
+                    self.assertIn("error", json.loads(stdout.getvalue()))
+                    self.assertIn("zfs CLI fallback failed", stderr.getvalue())
+
+    def test_successful_empty_cli_inventory_remains_empty(self):
+        for filename, arguments, expected in [
+            ("get-datasets.py", [], []),
+            ("get-snapshots.py", ["all"], {}),
+            ("get-snapshots.py", ["dataset:tank/data"], {}),
+            ("get-snapshots.py", ["pool:tank"], {}),
+        ]:
+            with self.subTest(script=filename, arguments=arguments):
+                with patch.dict(sys.modules, {"libzfs": None}):
+                    main = runpy.run_path(str(SCRIPTS / filename))["main"]
+                stdout = io.StringIO()
+                with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), patch.object(sys, "argv", [filename] + arguments), contextlib.redirect_stdout(stdout):
+                    main()
+                self.assertEqual(json.loads(stdout.getvalue()), expected)
+
     def test_aliases_are_preserved_and_enriched(self):
         functions = discovery_functions()
         links = [

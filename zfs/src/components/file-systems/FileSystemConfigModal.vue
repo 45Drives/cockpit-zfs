@@ -483,7 +483,7 @@ const checkSizes = () => {
     refreservationFeedback.value = '';
     mountpointFeedback.value = '';
 
-    if (!isValidMountpoint(fileSystemConfig.value.mountpoint)) {
+    if (fileSystemConfig.value.mountpoint !== props.filesystem.mountpoint && !isValidMountpoint(fileSystemConfig.value.mountpoint)) {
         result = false;
         mountpointFeedback.value = 'Enter a safe absolute mountpoint, or use none or legacy.';
     }

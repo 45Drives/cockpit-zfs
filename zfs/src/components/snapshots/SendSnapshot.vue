@@ -434,7 +434,9 @@ async function setSendData() {
 // The injected snapshot list is not populated in every view, so load the datasets involved directly.
 async function loadDatasetSnapsNewestFirst(datasetName: string): Promise<Snapshot[]> {
     const loaded = ref<Snapshot[]>([]);
-    await loadSnapshotsInDataset(loaded, datasetName, undefined, undefined);
+    if (await loadSnapshotsInDataset(loaded, datasetName, undefined, undefined) === false) {
+        throw new Error(`Failed to discover snapshots for ${datasetName}.`);
+    }
     return loaded.value
         .filter(snapshot => snapshot.dataset == datasetName)
         .sort((a, b) => Number(b.creationTimestamp) - Number(a.creationTimestamp));

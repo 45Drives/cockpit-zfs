@@ -12,6 +12,7 @@ A ZFS storage management module for [Cockpit](https://cockpit-project.org/). Man
 - **python3-libzfs** (the Python bindings for libzfs — see [Building python3-libzfs](#building-python3-libzfs))
 
 > The module includes CLI-based fallbacks for environments where `python3-libzfs` cannot be installed. Core functionality (pools, datasets, snapshots, VDev info, scrub/resilver status) will still work via `zpool`/`zfs` commands, but the full libzfs bindings are recommended for the best experience.
+> Failed dataset or snapshot CLI discovery is reported as an error, not an empty inventory. Refreshes retain previous results; successful empty queries still clear them.
 
 ## Installation from Package (Recommended)
 
@@ -122,6 +123,9 @@ The following packages should be installed on the target system:
 - `msmtp` (for email notifications)
 
 ## Development
+
+Run the Node and Python regression suites from the repository root with `npm test`.
+These tests require Node.js >= 22.13 and Python 3, but no dependency installation, build, or access to ZFS.
 
 ```bash
 # Start the Vite dev server for hot-reload development

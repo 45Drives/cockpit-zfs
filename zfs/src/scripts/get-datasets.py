@@ -104,7 +104,8 @@ def main():
             z_datasets = [d for d in datasets_from_cli() if d.get('type') in ('FILESYSTEM', 'VOLUME')]
         except Exception as e:
             print(f"Warning: zfs CLI fallback failed: {e}", file=sys.stderr)
-            z_datasets = []
+            print(json.dumps({"error": str(e)}))
+            return
         print(json.dumps(z_datasets, indent=4))
         return
 

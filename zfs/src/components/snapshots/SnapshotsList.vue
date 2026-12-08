@@ -1,5 +1,9 @@
 <template>
 	<div class="TableDiv">
+		<div v-if="snapshotLoadFailed" role="alert" class="text-danger p-2">
+			Failed to load snapshots. Previous results are unchanged.
+			<button type="button" class="btn btn-secondary" @click="refreshSnaps">Retry</button>
+		</div>
 		<!-- POOLS -->
 		<div v-if="props.item == 'pool'"
 			class="inline-block min-w-full max-h-96 align-middle border border-default border-collapse overflow-y-auto">
@@ -37,7 +41,7 @@
 							<span class="sr-only"></span>
 						</th>
 					</tr>
-					<tr v-if="snapshots.length < 1 && !snapshotsInPoolLoading"
+					<tr v-if="snapshots.length < 1 && !snapshotsInPoolLoading && !snapshotLoadFailed"
 						class="grid grid-cols-1 items-center justify-center w-full">
 						<p class="bg-accent text-default text-center py-2 justify-self-center w-full">No snapshots
 							found.</p>
@@ -131,7 +135,7 @@
 		<!-- FILESYSTEMS -->
 		<div v-if="props.item == 'filesystem'" class="inline-block min-w-full max-h-3/4 align-middle border-collapse"
 			:class="{ 'overflow-y-scroll': snapshotsInFilesystem.length > 15 }">
-			<table v-if="!snapshotsInDatasetLoaded && !snapshotNotFound"
+			<table v-if="!snapshotsInDatasetLoaded && !snapshotNotFound && !snapshotLoadFailed"
 				class="table-auto min-w-full min-h-full divide-y divide-default">
 				<tr class="rounded-md flex bg-well justify-center">
 					<LoadingSpinner :width="'w-10'" :height="'h-10'" :baseColor="'text-gray-200'"
@@ -304,7 +308,7 @@
 					Destroying {{ bulkDestroyProcessed }} / {{ bulkDestroyTotal }} snapshots...
 				</span>
 			</button>
-			<div v-if="snapshotsInFilesystem.length === 0 && snapshotNotFound" class="text-center bg-well">
+			<div v-if="snapshotsInFilesystem.length === 0 && snapshotNotFound && !snapshotLoadFailed" class="text-center bg-well">
 				<p>No snapshots found.</p>
 			</div>
 		</div>
@@ -379,6 +383,7 @@ const snapshots = inject<Ref<Snapshot[]>>('snapshots')!;
 const snapshotsInFilesystem = ref<Snapshot[]>([]);
 const selectedSnapshot = ref<Snapshot>();
 const snapshotNotFound = ref(false);
+const snapshotLoadFailed = ref(false);
 const bulkDestroyCurrent = ref<string | null>(null);
 const bulkDestroyProcessed = ref(0);
 const bulkDestroyTotal = ref(0);
@@ -438,21 +443,26 @@ onMounted(async () => {
 	await refreshSnaps();
 });
 
- async function refreshSnaps() {
+async function refreshSnaps() {
+	snapshotLoadFailed.value = false;
     try {
         if (props.item === 'pool') {
 			snapshotsInPoolLoading.value = true;
-			snapshots.value = [];
-            await loadSnapshotsInPool(snapshots, props.pool!.name);
+            if (await loadSnapshotsInPool(snapshots, props.pool!.name) === false) {
+				throw new Error('Snapshot discovery failed.');
+			}
         } else if (props.item === 'filesystem') {
-			snapshotsInFilesystem.value = [];
-            await loadSnapshotsInDataset(snapshotsInFilesystem, props.filesystem!.name,snapshotNotFound,snapshotsInDatasetLoaded);
+            if (await loadSnapshotsInDataset(snapshotsInFilesystem, props.filesystem!.name,snapshotNotFound,snapshotsInDatasetLoaded) === false) {
+				throw new Error('Snapshot discovery failed.');
+			}
 			
         } else if (props.item == 'singleSnap') {
 		selectedSnapshot.value = snapshots.value.find(snapshot => snapshot.name == props.singleSnap!.name);
 	}
     } catch (error) {
         console.error("Failed to load snapshots:", error);
+		snapshotLoadFailed.value = true;
+		pushNotification(new Notification('Snapshot Refresh Failed', 'Unable to discover snapshots. Previous results are unchanged; retry the refresh.', 'error', 5000));
     } finally {
 		await new Promise(resolve => setTimeout(resolve, 1000));
 		console.log(snapshotNotFound.value)

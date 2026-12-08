@@ -138,3 +138,98 @@ test('explicit discovery failure preserves the entire previous inventory', async
     await assert.rejects(useRefresh(ctx).refreshAllData(), /previous inventory was retained/);
     assert.equal(ctx.poolData.value, previous);
 });
+
+test('dataset CLI error envelopes reject refresh-all without replacing any inventory', async () => {
+    const sanitizeRawJson = loadFunction('utils/json.ts', 'sanitizeRawJson');
+    const safeParse = loadFunction('utils/json.ts', 'safeParse', { sanitizeRawJson });
+    const unpackArray = loadFunction('utils/json.ts', 'unpackArray', { safeParse });
+    const loadDatasets = loadFunction('composables/loadData.ts', 'loadDatasets', {
+        getDatasets: async () => '{"error":"permission denied"}', unpackArray,
+        console: { error() {} },
+    });
+    const { ctx } = refreshFixture(async () => true);
+    ctx.filesystemData.value = [{ name: 'tank/data' }];
+    const previous = [ctx.diskData.value, ctx.poolData.value, ctx.filesystemData.value];
+    const useRefresh = loadFunction('composables/useRefreshAllData.ts', 'useRefreshAllData', {
+        ref: value => ({ value }), loadDisksThenPools: async () => true, loadDatasets,
+    });
+    const state = useRefresh(ctx);
+    await assert.rejects(state.refreshAllData(), /Dataset discovery failed; previous inventory was retained/);
+    assert.deepEqual([ctx.diskData.value, ctx.poolData.value, ctx.filesystemData.value], previous);
+    assert.equal(ctx.filesystemData.value, previous[2]);
+    assert.equal(state.isRefreshing.value, false);
+});
+
+test('filesystem page keeps its inventory when a dataset refresh fails', async () => {
+    const previousFileSystems = [{ name: 'tank/data' }];
+    const previousView = [{ name: 'tank/data' }];
+    const fileSystems = { value: previousFileSystems };
+    const allDatasets = { value: previousView };
+    const allDatasetsLoaded = { value: true };
+    const notifications = [];
+    const refresh = loadFunction('components/file-systems/FileSystemList.vue', 'refreshData', {
+        ref: value => ({ value }), fileSystems, allDatasets, allDatasetsLoaded,
+        loadDatasets: async () => false, pools: { value: [] }, snapshots: { value: [] },
+        loadSnapshots: async () => true, populateDatasetList: async () => {
+            throw new Error('must not rebuild from failed discovery');
+        },
+        pushNotification: notification => notifications.push(notification),
+        Notification: class { constructor(...args) { this.args = args; } },
+    });
+    await refresh();
+    assert.equal(fileSystems.value, previousFileSystems);
+    assert.equal(allDatasets.value, previousView);
+    assert.equal(allDatasetsLoaded.value, true);
+    assert.equal(notifications[0].args[2], 'error');
+});
+
+test('snapshot list refresh reports failures, retains results, and recovers to a real empty state', async () => {
+    for (const item of ['pool', 'filesystem']) {
+        let response = { error: 'permission denied' };
+        const previous = [{ name: 'tank/data@existing' }];
+        const snapshots = { value: previous };
+        const snapshotsInFilesystem = { value: previous };
+        const snapshotNotFound = { value: false };
+        const snapshotsInDatasetLoaded = { value: true };
+        const snapshotLoadFailed = { value: false };
+        const snapshotsInPoolLoading = { value: false };
+        const notifications = [];
+        const logger = { log() {}, error() {} };
+        const dependencies = {
+            getSnapshotsOfPool: async () => response, getSnapshotsOfDataset: async () => response,
+            console: logger,
+        };
+        const refresh = loadFunction('components/snapshots/SnapshotsList.vue', 'refreshSnaps', {
+            props: { item, pool: { name: 'tank' }, filesystem: { name: 'tank/data' } },
+            snapshots, snapshotsInFilesystem, snapshotNotFound, snapshotsInDatasetLoaded,
+            snapshotLoadFailed, snapshotsInPoolLoading, console: logger, setTimeout: done => done(),
+            loadSnapshotsInPool: loadFunction('composables/loadData.ts', 'loadSnapshotsInPool', dependencies),
+            loadSnapshotsInDataset: loadFunction('composables/loadData.ts', 'loadSnapshotsInDataset', dependencies),
+            pushNotification: notification => notifications.push(notification),
+            Notification: class { constructor(...args) { this.args = args; } },
+        });
+        await refresh();
+        assert.equal(snapshotLoadFailed.value, true);
+        assert.equal(snapshotsInPoolLoading.value, false);
+        assert.equal(snapshots.value, previous);
+        assert.equal(snapshotsInFilesystem.value, previous);
+        assert.equal(snapshotNotFound.value, false);
+        assert.equal(notifications[0].args[2], 'error');
+        response = {};
+        await refresh();
+        assert.equal(snapshotLoadFailed.value, false);
+        assert.equal(notifications.length, 1);
+        assert.deepEqual(item === 'pool' ? snapshots.value : snapshotsInFilesystem.value, []);
+        if (item === 'filesystem') {
+            assert.equal(snapshotNotFound.value, true);
+            assert.equal(snapshotsInDatasetLoaded.value, false);
+        }
+    }
+});
+
+test('snapshot replication discovery failure cannot become an empty destination inventory', async () => {
+    const load = loadFunction('components/snapshots/SendSnapshot.vue', 'loadDatasetSnapsNewestFirst', {
+        ref: value => ({ value }), loadSnapshotsInDataset: async () => false,
+    });
+    await assert.rejects(load('backup/data'), /Failed to discover snapshots for backup\/data/);
+});

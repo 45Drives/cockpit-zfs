@@ -920,6 +920,9 @@ function createMissingDisk(path, vDevName, vDevType, poolName) {
 export async function loadSnapshots(snapshots) {
 	try {
 		const rawJSON = await getSnapshots();
+		if (!rawJSON || rawJSON.error) {
+			throw new Error(rawJSON?.error || 'Snapshot discovery failed.');
+		}
 		// console.log('Snapshots JSON (all):', parsedJSON);
 		const allSnapshots: Snapshot[] = [];
 
@@ -954,16 +957,20 @@ export async function loadSnapshots(snapshots) {
 		// // Push sorted snapshots into the reactive data
 		// allSnapshots.forEach(snap => snapshots.value.push(snap));
 		snapshots.value = allSnapshots.sort((a, b) => parseFloat(a.creationTimestamp) - parseFloat(b.creationTimestamp));
-
+		return true;
 
 	} catch (error) {
 		console.error("An error occurred getting snapshots:", error);
+		return false;
 	}
 }
 
 export async function loadSnapshotsInPool(snapshots, poolName) {
 	try {
 		const rawJSON = await getSnapshotsOfPool(poolName);
+		if (!rawJSON || rawJSON.error) {
+			throw new Error(rawJSON?.error || 'Snapshot discovery failed.');
+		}
 		// const parsedJSON = JSON.parse(rawJSON);
 		// console.log('Snapshots JSON (loadByPool):', parsedJSON);
 		const allSnapshots: Snapshot[] = [];
@@ -1000,8 +1007,10 @@ export async function loadSnapshotsInPool(snapshots, poolName) {
 
 
 		console.log('loaded snapshots in:', poolName, '\n', snapshots);
+		return true;
 	} catch (error) {
 		console.error("An error occurred getting snapshots:", error);
+		return false;
 	}
 }
 
@@ -1010,6 +1019,9 @@ export async function loadSnapshotsInDataset(snapshots, datasetName, snapshotNot
 	try {
 
 		const rawJSON = await getSnapshotsOfDataset(datasetName);
+		if (!rawJSON || rawJSON.error) {
+			throw new Error(rawJSON?.error || 'Snapshot discovery failed.');
+		}
 		const allSnapshots: Snapshot[] = [];
 
 		for (const dataset in rawJSON) {
@@ -1044,18 +1056,13 @@ export async function loadSnapshotsInDataset(snapshots, datasetName, snapshotNot
 
 		// Sort the snapshots by creationTimestamp
 		snapshots.value = allSnapshots.sort((a, b) => parseFloat(a.creationTimestamp) - parseFloat(b.creationTimestamp));
-		if (snapshots.value.length === 0) {
-			if (snapshotNotFound) {
-				snapshotNotFound.value = true;
-			}
-		} else {
-			if (snapshotFound) {
-				snapshotFound.value = true;
-			}
-		}
+		if (snapshotNotFound) snapshotNotFound.value = snapshots.value.length === 0;
+		if (snapshotFound) snapshotFound.value = snapshots.value.length > 0;
 		console.log('loaded snapshots in:', datasetName, '\n', snapshots);
+		return true;
 	} catch (error) {
 		console.error("An error occurred getting snapshots:", error);
+		return false;
 	}
 }
 
