@@ -1,5 +1,5 @@
 const ZFS_DATASET_RE = /^[A-Za-z][A-Za-z0-9_.:-]*(?:\/[A-Za-z0-9_.:-]+)*$/;
-const ZFS_SNAPSHOT_SUFFIX_RE = /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/;
+const ZFS_SNAPSHOT_SUFFIX_RE = /^(?!\.{1,2}(?![\s\S]))[A-Za-z0-9_.:-]+(?![\s\S])/;
 const ZFS_POOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
 const ZFS_POOL_GUID_RE = /^\d+$/;
 const SSH_HOST_RE = /^(?:[A-Za-z0-9][A-Za-z0-9.:-]*|\[[0-9A-Fa-f:.]+\]|[0-9A-Fa-f:.]+)$/;

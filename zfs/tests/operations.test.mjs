@@ -9,7 +9,19 @@ import {
     isValidZfsDatasetName,
     isValidZfsPoolName,
     isValidZfsSnapshotName,
+    isValidZfsSnapshotSuffix,
 } from '../src/utils/validation.ts';
+
+test('snapshot suffix validation accepts supported leading punctuation but rejects path components', () => {
+    for (const suffix of ['.daily', '-backup', ':hourly', '_custom', 'daily-1']) {
+        assert.equal(isValidZfsSnapshotSuffix(suffix), true, suffix);
+        assert.equal(isValidZfsSnapshotName(`tank/data@${suffix}`), true, suffix);
+    }
+    for (const suffix of ['', '.', '..', 'daily\n', 'bad/name', 'bad@name', 'bad name', 'bad;command']) {
+        assert.equal(isValidZfsSnapshotSuffix(suffix), false, suffix);
+        assert.equal(isValidZfsSnapshotName(`tank/data@${suffix}`), false, suffix);
+    }
+});
 
 test('replication UI propagates send errors and tracks progress via callback', async () => {
     for (const failed of [false, true]) {

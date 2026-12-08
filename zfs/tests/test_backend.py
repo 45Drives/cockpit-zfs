@@ -185,6 +185,22 @@ errors: No known data errors
                 self.assertEqual(groups["spare"][0]["status"], "AVAIL")
 
 
+class SnapshotValidationTests(unittest.TestCase):
+    def test_replication_accepts_supported_leading_punctuation_in_snapshot_suffixes(self):
+        validate = runpy.run_path(str(SCRIPTS / "send-snapshot.py"))["validate_send_args"]
+        for suffix in [".daily", "-backup", ":hourly", "_custom", "daily-1"]:
+            with self.subTest(suffix=suffix):
+                validate(f"tank/data@{suffix}", "backup/data", "", "", 22, "", 1, "M")
+                validate("tank/data@current", "backup/data", f"tank/data@{suffix}", "", 22, "", 1, "M")
+
+    def test_replication_rejects_empty_dot_path_and_injected_snapshot_suffixes(self):
+        validate = runpy.run_path(str(SCRIPTS / "send-snapshot.py"))["validate_send_args"]
+        for suffix in ["", ".", "..", "daily\n", "bad/name", "bad@name", "bad name", "bad;command"]:
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(ValueError):
+                    validate(f"tank/data@{suffix}", "backup/data", "", "", 22, "", 1, "M")
+
+
 class EncryptionTests(unittest.TestCase):
     OPERATIONS = [
         ("unlock-encrypted-dataset.py", "unlock_locked_dataset", ["pool/data", b"test-fixture-key"]),

@@ -8,7 +8,7 @@ import sys
 import threading
 
 DATASET_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*$')
-SNAPSHOT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*@[A-Za-z0-9_][A-Za-z0-9_.:-]*$')
+SNAPSHOT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*@(?!\.{1,2}$)[A-Za-z0-9_.:-]+$')
 HOST_RE = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9.:-]*|\[[0-9A-Fa-f:.]+\]|[0-9A-Fa-f:.]+)$')
 USER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*\$?$')
 MBUFFER_UNITS = {'b', 'k', 'M', 'G'}
