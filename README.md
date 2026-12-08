@@ -93,6 +93,32 @@ make
 sudo make install
 ```
 
+### Fedora 45
+
+Fedora 45 does not provide `python3-libzfs` in the configured repositories. For OpenZFS 2.4.x, build the matching 45Drives binding source. The upstream `zfs-2.4` branch needs a small Python 3.15 compatibility patch included in this repository.
+
+Run these commands from the cockpit-zfs repository root:
+
+```bash
+# Install build dependencies (the OpenZFS repository must already be configured)
+sudo dnf install -y gcc make autoconf python3-devel python3-cython python3-setuptools libzfs7-devel
+
+# Fetch the OpenZFS 2.4-compatible binding source at the tested revision
+git clone --branch zfs-2.4 https://github.com/45Drives/python3-libzfs.git /tmp/python3-libzfs-f45
+git -C /tmp/python3-libzfs-f45 checkout 1563b8c92c6dccc4991cf4ab1aaecca64940c476
+cp packaging/fedora-45/python3-libzfs-python315.patch /tmp/python3-libzfs-f45/
+
+# Apply the Python 3.15 compatibility patch and build/install
+cd /tmp/python3-libzfs-f45
+git apply python3-libzfs-python315.patch
+./configure --prefix=/usr
+make
+sudo make install PREFIX=/usr
+
+# Verify the binding is available to Cockpit's system Python
+/usr/bin/python3 -c "import libzfs; print('libzfs OK')"
+```
+
 ### Troubleshooting python3-libzfs Build
 
 | Error | Solution |
