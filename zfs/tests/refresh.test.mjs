@@ -284,6 +284,49 @@ test('snapshot list refresh reports failures, retains results, and recovers to a
     }
 });
 
+test('failed pool discovery never displays cached snapshots belonging to another pool', async () => {
+    const source = sourceFor('components/snapshots/SnapshotsList.vue');
+    const computedSource = stripTypeScriptTypes(source.slice(
+        source.indexOf('const sortedSnapshots ='),
+        source.indexOf('const sortedSnapshotsInFilesystem ='),
+    ));
+    const foreign = { name: 'tank/data@foreign', pool: 'tank', creationTimestamp: '1' };
+    const current = { name: 'backup/data@current', pool: 'backup', creationTimestamp: '2' };
+    const similar = { name: 'backup-old/data@other', pool: 'backup-old', creationTimestamp: '3' };
+    const props = { item: 'pool', pool: { name: 'tank' } };
+    const snapshots = { value: [foreign] };
+    const sortColumn = { value: 'creation' };
+    const sortDirection = { value: 'asc' };
+    const getSortValue = loadFunction('components/snapshots/SnapshotsList.vue', 'getSortValue');
+    const sortList = loadFunction('components/snapshots/SnapshotsList.vue', 'sortList', {
+        sortColumn, sortDirection, getSortValue,
+    });
+    const deps = {
+        snapshots, props, sortList, computed: getter => ({ get value() { return getter(); } }),
+    };
+    const displayed = new Function(...Object.keys(deps), `${computedSource}\nreturn sortedSnapshots;`)(...Object.values(deps));
+    const snapshotLoadFailed = { value: false };
+    const refresh = loadFunction('components/snapshots/SnapshotsList.vue', 'refreshSnaps', {
+        props, snapshots, snapshotLoadFailed, snapshotsInPoolLoading: { value: false },
+        snapshotNotFound: { value: false }, loadSnapshotsInPool: async () => false,
+        console: { log() {}, error() {} }, setTimeout: done => done(),
+        pushNotification() {}, Notification: class {},
+    });
+    assert.deepEqual(displayed.value, [foreign]);
+    props.pool = { name: 'backup' };
+    await refresh();
+    assert.equal(snapshotLoadFailed.value, true);
+    assert.deepEqual(displayed.value, []);
+    assert.deepEqual(snapshots.value, [foreign]);
+
+    snapshots.value = [similar, current, foreign];
+    await refresh();
+    assert.deepEqual(displayed.value, [current]);
+    assert.deepEqual(snapshots.value, [similar, current, foreign]);
+    props.pool = { name: 'tank' };
+    assert.deepEqual(displayed.value, [foreign]);
+});
+
 test('snapshot replication discovery failure cannot become an empty destination inventory', async () => {
     const load = loadFunction('components/snapshots/SendSnapshot.vue', 'loadDatasetSnapsNewestFirst', {
         ref: value => ({ value }), loadSnapshotsInDataset: async () => false,

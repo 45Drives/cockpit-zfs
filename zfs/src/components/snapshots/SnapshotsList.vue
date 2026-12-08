@@ -9,7 +9,7 @@
 			class="inline-block min-w-full max-h-96 align-middle border border-default border-collapse overflow-y-auto">
 			<table class="table-auto min-w-full min-h-full divide-y divide-default ">
 				<thead class="bg-well border-collapse">
-					<tr v-if="snapshots.length > 0 && !snapshotsInPoolLoading"
+					<tr v-if="sortedSnapshots.length > 0 && !snapshotsInPoolLoading"
 						class="rounded-md grid grid-cols-7 font-semibold text-white">
 						<th class="py-2 col-span-2 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Snapshot" @click="toggleSort('name')">
 							<span class="inline-flex items-center gap-1">Snapshot
@@ -41,7 +41,7 @@
 							<span class="sr-only"></span>
 						</th>
 					</tr>
-					<tr v-if="snapshots.length < 1 && !snapshotsInPoolLoading && !snapshotLoadFailed"
+					<tr v-if="sortedSnapshots.length < 1 && !snapshotsInPoolLoading && !snapshotLoadFailed"
 						class="grid grid-cols-1 items-center justify-center w-full">
 						<p class="bg-accent text-default text-center py-2 justify-self-center w-full">No snapshots
 							found.</p>
@@ -53,7 +53,7 @@
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-default bg-default border-collapse">
-					<tr v-if="snapshots.length > 0 && !snapshotsInPoolLoading"
+					<tr v-if="sortedSnapshots.length > 0 && !snapshotsInPoolLoading"
 						v-for="snapshot, snapshotIdx in sortedSnapshots" :key="snapshotIdx"
 						class="text-default grid grid-cols-7 justify-center items-center">
 						<td class="py-1 px-3 text-sm font-medium text-default text-left col-span-2"
@@ -430,7 +430,9 @@ function sortList(list: Snapshot[]): Snapshot[] {
 	});
 }
 
-const sortedSnapshots = computed(() => sortList(snapshots.value));
+const sortedSnapshots = computed(() => sortList(
+	snapshots.value.filter(snapshot => props.pool && snapshot.pool === props.pool.name)
+));
 const sortedSnapshotsInFilesystem = computed(() => sortList(snapshotsInFilesystem.value));
 
 function shouldOpenMenuUp(index: number, total: number) {
