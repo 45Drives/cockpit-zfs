@@ -58,13 +58,13 @@ def main():
     args = parser.parse_args()
 
     try:
-        result = test_passwordless_ssh(args.sshTarget)
+        if test_passwordless_ssh(args.sshTarget):
+            print("True")
+        else:
+            print("False")
     except ValueError as e:
         print(str(e), file=sys.stderr)
         sys.exit(2)
-
-    print(result)
-
 
 if __name__ == "__main__":
     main()

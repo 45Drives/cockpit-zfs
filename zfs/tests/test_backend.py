@@ -185,6 +185,30 @@ errors: No known data errors
                 self.assertEqual(groups["spare"][0]["status"], "AVAIL")
 
 
+class SSHTests(unittest.TestCase):
+    def test_connection_entrypoint_preserves_boolean_output(self):
+        main = runpy.run_path(str(SCRIPTS / "test-ssh.py"))["main"]
+        for connected in [True, False]:
+            with self.subTest(connected=connected):
+                stdout = io.StringIO()
+                check = MagicMock(return_value=connected)
+                with patch.dict(main.__globals__, {"test_passwordless_ssh": check}), patch.object(sys, "argv", ["test-ssh.py", "user@host"]), contextlib.redirect_stdout(stdout):
+                    main()
+                self.assertEqual(stdout.getvalue(), "True\n" if connected else "False\n")
+                check.assert_called_once_with("user@host")
+
+    def test_connection_entrypoint_reports_invalid_target_on_stderr(self):
+        main = runpy.run_path(str(SCRIPTS / "test-ssh.py"))["main"]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(sys, "argv", ["test-ssh.py", "invalid@@host"]), patch.object(subprocess, "Popen") as popen, contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as exited:
+                main()
+        self.assertEqual(exited.exception.code, 2)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("Invalid SSH target", stderr.getvalue())
+        popen.assert_not_called()
+
+
 class SnapshotValidationTests(unittest.TestCase):
     def test_replication_accepts_supported_leading_punctuation_in_snapshot_suffixes(self):
         validate = runpy.run_path(str(SCRIPTS / "send-snapshot.py"))["validate_send_args"]
