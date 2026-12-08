@@ -1,3 +1,9 @@
+cockpit-zfs (1.4.0-3focal) focal; urgency=medium
+
+  * Testing package for last QA pass
+
+ -- Jordan Keough <jkeough@45drives.com>  Tue, 08 Dec 2026 10:08:49 -0400
+
 cockpit-zfs (1.4.0-2focal) focal; urgency=medium
 
   * Building new test package
