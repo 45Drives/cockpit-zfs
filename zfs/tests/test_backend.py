@@ -121,6 +121,7 @@ class DiscoveryTests(unittest.TestCase):
                 {"name": "/dev/sr0", "type": "rom", "size": "370K", "rota": True, "ro": True},
                 {"name": "/dev/loop0", "type": "loop", "size": "1G", "rota": False, "ro": False},
                 {"name": "/dev/zram0", "type": "disk", "size": "512M", "rota": False, "ro": False},
+                {"name": "/dev/nbd0", "type": "disk", "size": "0B", "rota": False, "ro": False},
                 {"name": "/dev/vdb", "type": "disk", "size": "1G", "rota": True, "ro": False},
             ]
         })
