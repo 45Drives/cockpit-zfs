@@ -1,3 +1,3 @@
-## zfs module 1.4.0-3
+## zfs module 1.4.0-4
 
-* Testing package for last QA pass
+* Building new package for testing
