@@ -1,3 +1,3 @@
-## zfs module 1.4.0-4
+## zfs module 1.4.0-5
 
-* Building new package for testing
+* fix(zfs): show admin-required state for non-admins

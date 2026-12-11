@@ -64,6 +64,8 @@ if [ "$1" -eq 0 ] && systemctl cat zed.service &>/dev/null; then
 fi
 
 %changelog
+* Fri Dec 11 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-5
+- fix(zfs): show admin-required state for non-admins
 * Thu Dec 10 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-4
 - Building new package for testing
 * Tue Dec 08 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-3

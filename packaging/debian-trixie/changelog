@@ -1,3 +1,9 @@
+cockpit-zfs (1.4.0-5trixie) trixie; urgency=medium
+
+  * fix(zfs): show admin-required state for non-admins
+
+ -- Jordan Keough <jkeough@45drives.com>  Fri, 11 Dec 2026 04:55:36 -0400
+
 cockpit-zfs (1.4.0-4trixie) trixie; urgency=medium
 
   * Building new package for testing
