@@ -2,14 +2,19 @@
 	<div class="min-h-screen h-full w-full min-w-fit flex flex-col bg-default overflow-auto">
 		<HoustonAppContainer moduleName="ZFS" :appVersion="version" :notificationComponent="NotificationBell" >
 		<Navigation :navigationItems="navigation" :currentNavigationItem="currentNavigationItem" :navigationCallback="navigationCallback" :show="show"/>
-			<ZFS :tag="navTag"/>
+			<div v-if="adminAllowed === null" role="status" class="p-4 text-default">Checking administrative access…</div>
+			<div v-else-if="!adminAllowed" role="status" class="p-4 text-default">
+				<h2 class="text-lg font-semibold">Administrative access required</h2>
+				<p>Enable Administrative access in Cockpit to manage ZFS. If your account cannot enable it, contact your administrator.</p>
+			</div>
+			<ZFS v-else :tag="navTag"/>
 			
 		</HoustonAppContainer>
 	</div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, computed, onMounted } from 'vue';
+import { reactive, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { HoustonAppContainer } from "@45drives/houston-common-ui";
 import Navigation from "./components/common/Navigation.vue";
 import ZFS from './views/ZFS.vue';
@@ -20,10 +25,29 @@ import NotificationBell from './components/notification/Notification.vue';
 const show = ref(true);
 const navTag = ref('dashboard');
 const version = __APP_VERSION__;
-
+const adminAllowed = ref<boolean | null>(null);
+let adminPermission: {
+	allowed?: boolean | null;
+	addEventListener(event: 'changed', listener: () => void): void;
+	removeEventListener(event: 'changed', listener: () => void): void;
+	close?(): void;
+};
+const updateAccess = () => {
+	adminAllowed.value = adminPermission.allowed == null ? null : adminPermission.allowed === true;
+};
 
 const currentNavigationItem = computed<NavigationItem | undefined>(() => navigation.find(item => item.current));
-onMounted(async () => {
+onMounted(() => {
+  adminPermission = cockpit.permission({ admin: true });
+  adminPermission.addEventListener('changed', updateAccess);
+  updateAccess();
+});
+onBeforeUnmount(() => {
+  adminPermission?.removeEventListener('changed', updateAccess);
+  adminPermission?.close?.();
+});
+watch(adminAllowed, async (allowed) => {
+  if (!allowed) return;
   await Promise.all([
     notificationStore.countMissedNotifications(),
 
