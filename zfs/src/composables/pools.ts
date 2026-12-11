@@ -1,4 +1,4 @@
-import { legacy, ZPool, server, Command, unwrap } from '@45drives/houston-common-lib';
+import { legacy, ZPool, ZFSManager, server, Command, unwrap } from '@45drives/houston-common-lib';
 import { convertSizeToBytes, exec } from './helpers';
 // @ts-ignore
 import get_pools_script from "../scripts/get-pools.py?raw";
@@ -8,6 +8,7 @@ import get_importable_pools_script from "../scripts/get-importable-pools.py?raw"
 import get_importable_destroyed_pools_script from "../scripts/get-importable-destroyed-pools.py?raw";
 import { PoolEditConfig } from '../types';
 import { sanitizeRawJson } from '../utils/json';
+import { isValidAltRoot, isValidPoolGuidOrName, isValidZfsPoolName } from '../utils/validation';
 
 //['/usr/bin/env', 'python3', '-c', script, ...args ]
 const { errorString, useSpawn } = legacy;
@@ -17,22 +18,22 @@ export async function getPools() {
 	try {
 		const { stdout, stderr } = await exec(['/usr/bin/env', 'python3', '-c', get_pools_script]);
 		if (stderr) console.warn('getPools warnings:', stderr);
-		return sanitizeRawJson((stdout) ?? '', '[]');
+		return sanitizeRawJson(stdout ?? '', JSON.stringify({ error: 'Pool discovery returned invalid output.' }));
 	} catch (err: any) {
 		const errorMessage = errorString(err);
 		console.error(errorMessage);
-		// Always return an array JSON string so callers never zero-out pools by accident
-		return "[]";
+		return JSON.stringify({ error: errorMessage });
 	}
 }
 
 
 export async function setRefreservation(pool: ZPool, refreservationPercent: number) {
 	try {
-		const sizeInBytes = convertSizeToBytes(pool.properties.size);
-		const refreservationBytes = (sizeInBytes / 100) * refreservationPercent;
-		const { stdout } = await exec(['zfs', 'set', `refreservation=${refreservationBytes}`, pool.name]);
-		return stdout;
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
+		await new ZFSManager().setPoolRefreservation(pool, refreservationPercent);
+		return '';
 	} catch (err: any) {
 		const errorMessage = errorString(err);
 		console.error(errorMessage);
@@ -42,9 +43,12 @@ export async function setRefreservation(pool: ZPool, refreservationPercent: numb
 
 export async function destroyPool(pool: ZPool, forceDestroy?: boolean) {
 	try {
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
 		const cmdArgs = ['zpool', 'destroy'];
 		if (forceDestroy) cmdArgs.push('-f');
-		cmdArgs.push(pool.name);
+		cmdArgs.push('--', pool.name);
 
 		const result = await unwrap(server.execute(new Command(cmdArgs)));
 
@@ -75,8 +79,8 @@ export async function destroyPool(pool: ZPool, forceDestroy?: boolean) {
 			console.warn(`Unmount failed for pool: ${pool.name}. Retrying forced unmount...`);
 
 			try {
-				await unwrap(server.execute(new Command(['zpool', 'list', '-H', pool.name])));
-				await unwrap(server.execute(new Command(['zfs', 'unmount', '-f', pool.name])));
+				await unwrap(server.execute(new Command(['zpool', 'list', '-H', '--', pool.name])));
+				await unwrap(server.execute(new Command(['zfs', 'unmount', '-f', '--', pool.name])));
 				return destroyPool(pool, true);
 			} catch (checkErr: any) {
 				if (
@@ -108,6 +112,9 @@ const properties = [
 
 export async function configurePool(pool: PoolEditConfig) {
 	try {
+		if (!isValidZfsPoolName(pool.name)) {
+			return { success: false, error: `Invalid pool name: ${pool.name}` };
+		}
 		if (hasChanges(pool)) {
 			for (const property of properties) {
 				if (property in pool) {
@@ -137,7 +144,13 @@ function hasChanges(pool) {
 
 export async function clearErrors(poolName: string, deviceName?: string) {
 	try {
-		const cmd = ['zpool', 'clear', poolName];
+		if (!isValidZfsPoolName(poolName)) {
+			return { error: `Invalid pool name: ${poolName}` };
+		}
+		if (deviceName && deviceName.startsWith('-')) {
+			return { error: `Invalid device name: ${deviceName}` };
+		}
+		const cmd = ['zpool', 'clear', '--', poolName];
 		if (deviceName) cmd.push(deviceName);
 		const { stdout } = await exec(cmd);
 		return stdout;
@@ -150,11 +163,14 @@ export async function clearErrors(poolName: string, deviceName?: string) {
 
 export async function trimPool(pool: ZPool, isSecure?: boolean, action?: "pause" | "stop") {
 	try {
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
 		const cmd = ['zpool', 'trim'];
 		if (isSecure) cmd.push('-d');
 		if (action === 'pause') cmd.push('-s');
 		if (action === 'stop') cmd.push('-c');
-		cmd.push(pool.name);
+		cmd.push('--', pool.name);
 		const { stdout } = await exec(cmd);
 		return stdout;
 	} catch (err: any) {
@@ -166,10 +182,13 @@ export async function trimPool(pool: ZPool, isSecure?: boolean, action?: "pause"
 
 export async function scrubPool(pool: ZPool, action?: "pause" | "stop") {
 	try {
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
 		const cmd = ['zpool', 'scrub'];
 		if (action === 'pause') cmd.push('-p');
 		if (action === 'stop') cmd.push('-s');
-		cmd.push(pool.name);
+		cmd.push('--', pool.name);
 		const { stdout } = await exec(cmd);
 		return stdout;
 	} catch (err: any) {
@@ -181,7 +200,10 @@ export async function scrubPool(pool: ZPool, action?: "pause" | "stop") {
 
 export async function resilverPool(pool: ZPool) {
 	try {
-		const { stdout } = await exec(['zpool', 'resilver', pool.name]);
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
+		const { stdout } = await exec(['zpool', 'resilver', '--', pool.name]);
 		return stdout;
 	} catch (err: any) {
 		const errorMessage = errorString(err);
@@ -194,9 +216,12 @@ export async function resilverPool(pool: ZPool) {
 
 export async function exportPool(pool: ZPool, force?: boolean) {
 	try {
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
 		const cmd = ['zpool', 'export'];
 		if (force) cmd.push('-f');
-		cmd.push(pool.name);
+		cmd.push('--', pool.name);
 		const { stdout } = await exec(cmd);
 		return stdout;
 	} catch (err: any) {
@@ -244,6 +269,16 @@ export async function importPool(pool: {
 	name?: string; // for logs
 }) {
 	try {
+		if (!isValidPoolGuidOrName(pool.poolGUID)) {
+			return { error: `Invalid pool GUID or name: ${pool.poolGUID}` };
+		}
+		if (pool.altRoot && !isValidAltRoot(pool.altRoot)) {
+			return { error: `Invalid altRoot path: ${pool.altRoot}` };
+		}
+		if (pool.renamePool && pool.newPoolName && !isValidZfsPoolName(pool.newPoolName)) {
+			return { error: `Invalid new pool name: ${pool.newPoolName}` };
+		}
+
 		const cmd = ['zpool', 'import'];
 
 		if (pool.isDestroyed) cmd.push('-Df');
@@ -259,7 +294,7 @@ export async function importPool(pool: {
 		if (pool.altRoot) cmd.push('-o', `altroot=${pool.altRoot}`);
 		if (pool.readOnly) cmd.push('-o', 'readonly=on');
 
-		cmd.push(pool.poolGUID);
+		cmd.push('--', pool.poolGUID);
 
 		if (pool.renamePool && pool.newPoolName) {
 			cmd.push(pool.newPoolName);
@@ -277,7 +312,13 @@ export async function importPool(pool: {
 
 export async function removeVDevFromPool(vdev: { name: string }, pool: { name: string }) {
 	try {
-		const { stdout } = await exec(['zpool', 'remove', pool.name, vdev.name]);
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
+		if (!vdev.name || vdev.name.startsWith('-')) {
+			return { error: `Invalid vdev name: ${vdev.name}` };
+		}
+		const { stdout } = await exec(['zpool', 'remove', '--', pool.name, vdev.name]);
 		return stdout;
 	} catch (err: any) {
 		const errorMessage = errorString(err);
@@ -288,7 +329,10 @@ export async function removeVDevFromPool(vdev: { name: string }, pool: { name: s
 
 export async function upgradePool(pool: ZPool) {
 	try {
-		const { stdout } = await exec(['zpool', 'upgrade', pool.name]);
+		if (!isValidZfsPoolName(pool.name)) {
+			return { error: `Invalid pool name: ${pool.name}` };
+		}
+		const { stdout } = await exec(['zpool', 'upgrade', '--', pool.name]);
 		return stdout;
 	} catch (err: any) {
 		const errorMessage = errorString(err);

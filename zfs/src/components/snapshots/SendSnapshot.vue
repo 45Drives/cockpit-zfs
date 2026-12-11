@@ -1,5 +1,5 @@
 <template>
-    <OldModal :isOpen="showSendDataset" @close="showSendDataset = false" :marginTop="'mt-28'" :width="'w-5/12'" :minWidth="'min-w-5/12'" :closeOnBackgroundClick="false">
+    <OldModal :isOpen="showSendDataset" @close="showSendDataset = false" :marginTop="'mt-28'" :width="'w-full max-w-2xl'" :minWidth="'min-w-0'" :closeOnBackgroundClick="false">
         <template v-slot:title>
             <legend class="flex justify-center">Send Dataset</legend>
         </template>
@@ -17,25 +17,28 @@
                     <!-- Receiving Dataset: [User Supplied] -->
                     <label :for="getIdKey('receiving-dataset-name')" class="mt-1 block text-sm font-medium leading-6 text-default">Receiving Dataset:</label>
                     <input @keydown.enter="" @change="doesRecvDatasetExist()" :id="getIdKey('receiving-dataset-name')" type="text" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default" name="receiving-dataset-name" v-model="destinationName" placeholder="Destination Name Here" />
-                    <p v-if="invalidConfig" class="mt-1 text-sm text-danger">{{ invalidConfigMsg }}</p>
-                    <p v-if="invalidDest" class="mt-1 text-sm text-danger">{{ invalidDestMsg }}</p>
+                    <p v-if="invalidConfig" role="alert" class="mt-1 text-sm text-danger">{{ invalidConfigMsg }}</p>
+                    <p v-if="invalidDest && invalidDestField === 'dataset'" role="alert" class="mt-1 text-sm text-danger">{{ invalidDestMsg }}</p>
                     <p v-if="invalidConfig" class="mt-1 text-sm text-muted"><i>{{ mostRecentDestSnapMsg }}</i></p>
-                    <p v-if="invalidConfig" class="mt-1 text-sm text-danger">{{ useForceOverwriteMsg }}</p>
+                    <p v-if="invalidConfig" role="alert" class="mt-1 text-sm text-danger">{{ useForceOverwriteMsg }}</p>
                 </div>
                 <div class="mt-2 col-span-2">
                     <!-- Receiving Host: (Optional-> If Empty, then Local) -->
                     <label :for="getIdKey('receiving-host-name')" class="mt-1 block text-sm font-medium leading-6 text-default">Receiving Host:</label>
                     <input @keydown.enter="" :id="getIdKey('receiving-host-name')" type="text" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default" name="receiving-host-name" v-model="destinationHost" placeholder="(Leave empty if sending locally.)" />
+                    <p v-if="invalidDest && invalidDestField === 'host'" role="alert" class="mt-1 text-sm text-danger">{{ invalidDestMsg }}</p>
                 </div>
                 <div class="mt-2 col-span-2">
                     <!-- Host User -->
                     <label :for="getIdKey('receiving-host-user')" class="mt-1 block text-sm font-medium leading-6 text-default">Receiving User:</label>
                     <input @keydown.enter="" :id="getIdKey('receiving-host-user')" type="text" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default" name="receiving-host-user" v-model="destinationHostUser" placeholder="Destination Host User" />
+                    <p v-if="invalidDest && invalidDestField === 'user'" role="alert" class="mt-1 text-sm text-danger">{{ invalidDestMsg }}</p>
                 </div>
                 <div class="mt-2 col-span-2">
                     <!-- Receiving Port: [Default -> 22, User Can Change]-->
                     <label :for="getIdKey('receiving-port')" class="mt-1 block text-sm font-medium leading-6 text-default">Receiving Port:</label>
                     <input @keydown.enter="" :id="getIdKey('receiving-port')" type="text" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default" name="receiving-port" v-model="destinationPort" />
+                    <p v-if="invalidDest && invalidDestField === 'port'" role="alert" class="mt-1 text-sm text-danger">{{ invalidDestMsg }}</p>
                 </div>
                 <!-- If Remote Send, have mBuffer size configurable -->
                 <div v-if="destinationHost != ''" class="mt-2 grid grid-cols-4 gap-2 col-span-2">
@@ -52,6 +55,7 @@
                             <option value="G">G</option>
                         </select>
                     </div>
+                    <p v-if="invalidDest && invalidDestField === 'mbuffer'" role="alert" class="mt-1 text-sm text-danger col-span-4">{{ invalidDestMsg }}</p>
                 </div>
 
                 <div class="mt-2 grid grid-flow-col col-span-2">
@@ -72,7 +76,7 @@
                     </label>
                 </div>
                 <div class="mt-2 col-span-2">
-                    <p v-if="invalidFlags" class="mt-1 text-sm text-danger">{{ invalidFlagMsg }}</p>
+                    <p v-if="invalidFlags" role="alert" class="mt-1 text-sm text-danger">{{ invalidFlagMsg }}</p>
                 </div>
             </div>
         </template>
@@ -80,17 +84,14 @@
             <div class="button-group-row w-full row-start-2 justify-between mt-2">
                 <button id="cancel" class="mt-1 btn btn-danger object-left justify-start h-fit" @click="showSendDataset = false">Cancel</button>
 
-                <div v-if="sending" class="min-w-max w-full bg-well rounded-full relative flex h-6 mt-3 min-h-min max-h-max overflow-hidden">
-                    <div v-if="tracking" class="h-6 min-h-min max-h-max bg-green-600" :style="{ width: `${sendPercentage.toFixed(2)}%` }">
-                        <div class="absolute inset-0 flex items-center justify-center text-s font-medium text-default text-center p-1.5 leading-none">
-                            {{ sendPercentage.toFixed(2) }}%
-                        </div>
+                <div v-if="sending" role="progressbar" :aria-valuenow="Math.round(sendPercentage)" aria-valuemin="0" aria-valuemax="100" aria-label="Snapshot send progress" class="w-full bg-well rounded-full relative h-6 mt-3 overflow-hidden">
+                    <div v-if="tracking" class="h-full bg-green-600" :style="{ width: `${sendPercentage.toFixed(2)}%` }"></div>
+                    <div class="absolute inset-0 flex items-center justify-center text-s font-medium text-default text-center p-1.5 leading-none">
+                        {{ sendPercentage.toFixed(2) }}%
                     </div>
                 </div>
 
-                <button v-if="!sending && !invalidConfig" @click="sendBtn()" :id="getIdKey('send-btn1')" name="send-btn1" class="mt-1 btn btn-primary object-right justify-end h-fit">Send</button>
-                <button v-if="!sending && invalidConfig && !forceOverwrite" disabled @click="sendBtn()" :id="getIdKey('send-btn2')" name="send-btn2" class="mt-1 btn btn-primary object-right justify-end h-fit">Send</button>
-                <button v-if="!sending && invalidConfig && forceOverwrite" @click="sendBtn()" :id="getIdKey('send-btn3')" name="send-btn3" class="mt-1 btn btn-primary object-right justify-end h-fit">Send</button>
+                <button v-if="!sending" :disabled="invalidDest || invalidFlags || (invalidConfig && !forceOverwrite)" @click="sendBtn()" :id="getIdKey('send-btn')" name="send-btn" class="mt-1 btn btn-primary object-right justify-end h-fit">Send</button>
                 <button disabled v-if="sending && !forceOverwrite" :id="getIdKey('sending-progress')" type="button" class="mt-1 btn btn-danger object-right justify-end h-fit">
                     Sending...
                 </button>
@@ -98,25 +99,23 @@
                     Overwriting...
                 </button>
             </div>
+            <div v-if="showTestSSH">
+                <component :is="testSSHComponent" @close="updateShowTestSSH(false)" :idKey="'test-ssh-modal'" :showFlag="showTestSSH" />
+            </div>
         </template>
     </OldModal>
-
-    <div v-if="showTestSSH">
-        <component :is="testSSHComponent" @close="updateShowTestSSH" :idKey="'test-ssh-modal'" :showFlag="showTestSSH" />
-    </div>
-
 </template>
 <script setup lang="ts">
 import OldModal from '../common/OldModal.vue';
-import { legacy } from '@45drives/houston-common-lib';
-import { ref, Ref, inject, computed } from 'vue';
+import { ref, Ref, inject, computed, watch } from 'vue';
 import { sendSnapshot, doesDatasetExist, formatRecentSnaps, doesDatasetHaveSnaps } from '../../composables/snapshots';
 import { convertTimestampToLocal, getRawTimestampFromString, convertRawTimestampToString, convertSizeToBytes } from '../../composables/helpers';
+import { loadSnapshotsInDataset } from '../../composables/loadData';
 import {ZPool,ZFSFileSystemInfo} from "@45drives/houston-common-lib"
 import { pushNotification, Notification } from '@45drives/houston-common-ui';
 import { SendingDataset, SendProgress, Snapshot, SnapSnippet } from '../../types';
+import { isValidMBufferConfig, isValidSshHost, isValidSshPort, isValidSshUser, isValidZfsDatasetName } from '../../utils/validation';
 
-const { BetterCockpitFile } = legacy;
 interface SendSnapshotProps {
     idKey: string;
     snapshot: Snapshot;
@@ -126,7 +125,6 @@ interface SendSnapshotProps {
 const props = defineProps<SendSnapshotProps>();
 const pools = inject<Ref<ZPool[]>>('pools')!;
 const datasets = inject<Ref<ZFSFileSystemInfo[]>>('datasets')!;
-const snapshots = inject<Ref<Snapshot[]>>('snapshots')!;
 const showSendDataset = inject<Ref<boolean>>('show-send-dataset')!;
 const sending = inject<Ref<boolean>>('sending')!;
 const confirmSend = inject<Ref<boolean>>('confirm-send-snap')!;
@@ -145,7 +143,7 @@ const mostRecentRemoteDestSnap = ref<SnapSnippet>();
 const mostRecentDestSnapMsg = ref('');
 const invalidConfig = ref(false);
 const invalidConfigMsg = ref('');
-const useForceOverwriteMsg = ref("Use 'Force Overwrite' to force a COMPLETE OVERWRITE of Destination File System - including any Encryption.");
+const useForceOverwriteMsg = ref("Use 'Force Overwrite' to roll back the destination dataset to the most recent snapshot using 'zfs recv -F'.");
 const invalidFlags = ref(false);
 const invalidFlagMsg = ref('');
 const destinationHostUser = ref('');
@@ -157,6 +155,21 @@ const mBufferUnit = ref('G');
 const truncateText = inject<Ref<string>>('style-truncate-text')!;
 const invalidDest = ref(false);
 const invalidDestMsg = ref('');
+const invalidDestField = ref('');
+
+watch(
+    [destinationName, destinationHost, destinationHostUser, destinationPort, mBufferSize, mBufferUnit],
+    () => {
+        invalidConfig.value = false;
+        invalidConfigMsg.value = '';
+        mostRecentDestSnapMsg.value = '';
+        forceOverwrite.value = false;
+        invalidFlags.value = false;
+        invalidDest.value = false;
+        invalidDestMsg.value = '';
+        invalidDestField.value = '';
+    }
+);
 
 const showTestSSH = ref(false);
 
@@ -234,7 +247,8 @@ function isRecvDatasetEncrypted() {
 
 async function doesRemoteDatasetExist() {
     try {
-        return await doesDatasetExist(sendingData.value);
+        const res = await doesDatasetExist(sendingData.value);
+        return res === true;
     } catch (error) {
         console.error('Error checking dataset', error);
         return false; 
@@ -243,7 +257,8 @@ async function doesRemoteDatasetExist() {
 
 async function doesRemoteDatasetHaveSnaps() {
     try {
-        return await doesDatasetHaveSnaps(sendingData.value);
+        const res = await doesDatasetHaveSnaps(sendingData.value);
+        return res === true;
     } catch (error) {
         console.error('Error checking dataset', error);
         return false; 
@@ -261,6 +276,48 @@ function doesPoolExist() {
 
 async function setSendData() {
     sendingData.value.sendName = sendName.value;
+    invalidDest.value = false;
+    invalidDestMsg.value = '';
+    invalidDestField.value = '';
+    invalidConfig.value = false;
+    invalidConfigMsg.value = '';
+    mostRecentDestSnapMsg.value = '';
+    invalidFlags.value = false;
+    invalidFlagMsg.value = '';
+
+    if (!isValidZfsDatasetName(destinationName.value.trim())) {
+        invalidDest.value = true;
+        invalidDestField.value = 'dataset';
+        invalidDestMsg.value = 'Invalid receiving dataset name.';
+        return;
+    }
+
+    if (!isSendLocal.value) {
+        if (!isValidSshHost(destinationHost.value.trim())) {
+            invalidDest.value = true;
+            invalidDestField.value = 'host';
+            invalidDestMsg.value = 'Invalid receiving host.';
+            return;
+        }
+        if (!isValidSshUser(destinationHostUser.value.trim())) {
+            invalidDest.value = true;
+            invalidDestField.value = 'user';
+            invalidDestMsg.value = 'Invalid receiving host user.';
+            return;
+        }
+        if (!isValidSshPort(destinationPort.value || '22')) {
+            invalidDest.value = true;
+            invalidDestField.value = 'port';
+            invalidDestMsg.value = 'Invalid receiving SSH port (must be 1-65535).';
+            return;
+        }
+        if (!isValidMBufferConfig(mBufferSize.value, mBufferUnit.value)) {
+            invalidDest.value = true;
+            invalidDestField.value = 'mbuffer';
+            invalidDestMsg.value = 'Invalid mBuffer configuration.';
+            return;
+        }
+    }
 
     if (sendCompressed.value && sendRaw.value) {
         invalidFlags.value = true;
@@ -274,11 +331,11 @@ async function setSendData() {
             return datasets.value.find(dataset => dataset.name == sourceDatasetName);
         });
 
-        sendingData.value.recvName = destinationName.value;
-        sendingData.value.recvHost = destinationHost.value;
+        sendingData.value.recvName = destinationName.value.trim();
+        sendingData.value.recvHost = destinationHost.value.trim();
 
         if (destinationPort.value != '22') {
-            sendingData.value.recvPort = destinationPort.value;
+            sendingData.value.recvPort = destinationPort.value.trim();
         } else {
             sendingData.value.recvPort = '22';
         }
@@ -294,7 +351,7 @@ async function setSendData() {
         }
 
         sendingData.value.sendOpts.forceOverwrite = forceOverwrite.value;
-        sendingData.value.recvHostUser = destinationHostUser.value;
+        sendingData.value.recvHostUser = destinationHostUser.value.trim();
 
         if (isSendLocal.value) {
             if (doesRecvDatasetExist()) {
@@ -315,7 +372,7 @@ async function setSendData() {
                         sendingData.value.sendIncName! = "";
                         invalidConfig.value = true;
                         invalidConfigMsg.value = "Destination already exists and has been modified since most recent snapshot.";
-                        mostRecentDestSnapMsg.value = `Most recent snapshot: ${mostRecentLocalDestSnap.value!.name}`;
+                        mostRecentDestSnapMsg.value = `Most recent snapshot: ${mostRecentLocalDestSnap.value?.name ?? 'unknown'}`;
                     }
                 } else {
                     sendIncremental.value = false;
@@ -330,6 +387,7 @@ async function setSendData() {
                 } else {
                     console.error('Pool does not exist');
                     invalidDest.value = true;
+                    invalidDestField.value = 'dataset';
                     invalidDestMsg.value = "Destination pool does not exist.";
                 }
             }
@@ -355,7 +413,7 @@ async function setSendData() {
                         sendingData.value.sendIncName! = "";
                         invalidConfig.value = true;
                         invalidConfigMsg.value = "Remote destination already exists and has been modified since most recent snapshot.";
-                        mostRecentDestSnapMsg.value = `Most recent remote snapshot: ${mostRecentRemoteDestSnap.value!.name}`;
+                        mostRecentDestSnapMsg.value = `Most recent remote snapshot: ${mostRecentRemoteDestSnap.value?.name ?? 'unknown'}`;
                     }
                 } else {
                     sendIncremental.value = false;
@@ -373,43 +431,35 @@ async function setSendData() {
     }
 }
 
+// The injected snapshot list is not populated in every view, so load the datasets involved directly.
+async function loadDatasetSnapsNewestFirst(datasetName: string): Promise<Snapshot[]> {
+    const loaded = ref<Snapshot[]>([]);
+    if (await loadSnapshotsInDataset(loaded, datasetName, undefined, undefined) === false) {
+        throw new Error(`Failed to discover snapshots for ${datasetName}.`);
+    }
+    return loaded.value
+        .filter(snapshot => snapshot.dataset == datasetName)
+        .sort((a, b) => Number(b.creationTimestamp) - Number(a.creationTimestamp));
+}
+
 async function checkForLastCommonSnap() {
     try {
-        const sortedSnapshots = computed(() => {
-            return snapshots.value.sort((a, b) => {
-                return b.creationTimestamp.localeCompare(a.creationTimestamp);
-            });
-        });
-        // console.log('sortedSnapshots:', sortedSnapshots.value);
-        const sourceDataset = computed(() => {
-            return sendName.value.split("@").shift();
-        });
+        const sourceDataset = sendName.value.split("@").shift()!;
+        const sourceDatasetSnaps = await loadDatasetSnapsNewestFirst(sourceDataset);
+        const sourceSnap = sourceDatasetSnaps.find(snap => snap.name == sendName.value);
+        if (!sourceSnap) {
+            throw new Error(`Snapshot ${sendName.value} was not found.`);
+        }
 
-        // console.log('sourceDataset:', sourceDataset.value);
-        const sourceDatasetSnaps = computed(() => {
-            return sortedSnapshots.value.filter(snapshot => snapshot.dataset == sourceDataset.value);
-        });
-
-        // console.log('sourceDatasetSnaps:', sourceDatasetSnaps.value);
-        const sourceSnap = computed(() => {
-            return sourceDatasetSnaps.value.find(snap => snap.name == sendName.value);
-        });
-
-        // console.log('sourceSnap:', sourceSnap.value);
         if (isSendLocal.value) {
-            const destinationDatasetSnaps = computed(() => {
-                return sortedSnapshots.value.filter(snapshot => snapshot.dataset == destinationName.value);
-            });
+            const destinationDatasetSnaps = await loadDatasetSnapsNewestFirst(destinationName.value.trim());
 
-            // console.log('destinationDatasetSnaps:', destinationDatasetSnaps.value);
-            // Check if destinationDatasetSnaps is empty
-            if (destinationDatasetSnaps.value.length === 0) {
-                // Handle the case where no destinationDatasetSnaps exist
+            if (destinationDatasetSnaps.length === 0) {
                 console.log('No destination dataset snapshots found.');
-                return false; // Or return a default value, throw an error, etc.
+                return false;
             }
 
-            return compareLocalTimestamp(destinationDatasetSnaps.value, sourceDatasetSnaps.value, sourceSnap.value!);
+            return compareLocalTimestamp(destinationDatasetSnaps, sourceDatasetSnaps, sourceSnap);
         } else {
             await formatRecentSnaps(sendingData.value, snapSnips.value);
 
@@ -420,11 +470,11 @@ async function checkForLastCommonSnap() {
                 return false; // Or return a default value, throw an error, etc.
             }
 
-            return compareRemoteTimestamp(snapSnips.value, sourceDatasetSnaps.value, sourceSnap.value!);
+            return await compareRemoteTimestamp(snapSnips.value, sourceDatasetSnaps, sourceSnap);
         }
     } catch (error) {
         console.error('Error checking snapshot', error);
-        return null;
+        throw error;
     }
 }
 
@@ -504,8 +554,12 @@ async function sendBtn() {
         // console.log('Sending data:', sendingData.value);
 
         // Check for invalid configurations
-        if (invalidConfig.value || invalidFlags.value || invalidDest.value) {
-            if (invalidConfig.value && forceOverwrite.value) {
+        if (invalidDest.value || invalidFlags.value) {
+            confirmSend.value = false;
+            return;
+        }
+        if (invalidConfig.value) {
+            if (forceOverwrite.value) {
                 // Force overwrite case
                 await handleSendWithOverwrite();
             } else {
@@ -530,7 +584,13 @@ async function sendBtn() {
 async function handleSend() {
     sending.value = true;
     try {
-        await sendAndReadProgress(sendingData.value, sendProgressData.value);
+        const result: any = await sendAndReadProgress(sendingData.value, sendProgressData.value);
+        if (result && typeof result === 'object' && result.error) {
+            pushNotification(new Notification('Failed Snapshot Send',
+                `Failed to send snapshot ${props.snapshot!.name} to ${sendingData.value.recvName}: ${result.error}`,
+                'error', 5000));
+            return;
+        }
         pushNotification(new Notification('Snapshot Sent',
             `Sent snapshot ${props.snapshot!.name} to ${sendingData.value.recvName}.`,
             'success', 5000));
@@ -548,7 +608,13 @@ async function handleSendWithOverwrite() {
     sending.value = true;
     try {
         invalidConfig.value = false;
-        await sendAndReadProgress(sendingData.value, sendProgressData.value);
+        const result: any = await sendAndReadProgress(sendingData.value, sendProgressData.value);
+        if (result && typeof result === 'object' && result.error) {
+            pushNotification(new Notification('Failed Snapshot Send',
+                `Failed to send snapshot ${props.snapshot!.name} to ${sendingData.value.recvName}: ${result.error}`,
+                'error', 5000));
+            return;
+        }
         pushNotification(new Notification('Snapshot Sent',
             `Sent snapshot ${props.snapshot!.name} to ${sendingData.value.recvName} with overwrite.`,
             'success', 5000));
@@ -574,71 +640,32 @@ function getSendProgress(contentProgress) {
 }
 
 const sendPercentage = computed(() => {
-    if (!tracking.value) {
+    if (!tracking.value || totalSendSize.value <= 0) {
         return 0;
     } else {
-        return (sendProgressAmount.value / totalSendSize.value) * 100;
+        return Math.min(100, (sendProgressAmount.value / totalSendSize.value) * 100);
     }
 });
 
-async function readSendProgress(sendProgressData : SendProgress[], fileReader: InstanceType<typeof BetterCockpitFile>) {
-    try {
-        let initialRun = true;
-        let nullRun = true;
-       
-        function fillProgressArray(content, sendProgressData : SendProgress[]) {
-            if (initialRun && nullRun) {
-                initialRun = false;
-            } else if (!initialRun && nullRun) {
-                nullRun = false;
-            } else {
-                // console.log('file changed')
-                tracking.value = true;
-                if (content == null) {
-                    console.log('error: content null, send data too small to track');
-                } else {
-                    sendProgressData.push(content)
-                    totalSendSize.value = getTotalSendSize(content.totalSize)!;
-                    sendProgressAmount.value = getSendProgress(content.sent)!;
-                    // console.log(`content.totalSize: ${content.totalSize}, content.sent: ${content.sent}`);
-                    // console.log(`totalSendSize: ${totalSendSize.value}, sendProgAmount: ${sendProgressAmount.value}`);
-                }    
-            }
-        }
-
-        fileReader.watch((content) => {
-            fillProgressArray(content, sendProgressData);
-            // console.log('fileReaderContent:', content);
-        }, {});
-
-    } catch (error) {
-        console.error("An error occurred loading send progress:", error);
-        return null;
-    }
-}
-
-// Function to run both functions concurrently
 async function sendAndReadProgress(sendingData : SendingDataset, sendProgress : SendProgress[]) {
     try {
-        const fileReader = new BetterCockpitFile('/run/user/0/full_output.json', { syntax: JSON });
-        // Run both functions concurrently using Promise.all
-        const [snapshotResult, sendProgressData] = await Promise.all([
-            sendSnapshot(sendingData),
-            readSendProgress(sendProgress, fileReader),
-        ]);
-
-        // console.log('Progress data:', sendProgress);
-        // console.log('Sent snapshot result:', snapshotResult);
-
-        fileReader.close();
-        // return snapshotResult;
-
-        // return true;
-    } catch (error) {
+        totalSendSize.value = 0;
+        sendProgressAmount.value = 0;
+        const snapshotResult = await sendSnapshot(sendingData, (content) => {
+            if (!content) return;
+            tracking.value = true;
+            sendProgress.push(content);
+            if (content.totalSize) {
+                totalSendSize.value = getTotalSendSize(content.totalSize) || 0;
+            }
+            if (content.sent) {
+                sendProgressAmount.value = getSendProgress(content.sent) || 0;
+            }
+        });
+        return snapshotResult;
+    } catch (error: any) {
         console.error("An error occurred in sendAndReadProgress:", error);
-        // return null;
-        
-        // return false;
+        return { error: error?.message || String(error) };
     }
 }
 

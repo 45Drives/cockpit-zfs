@@ -1,11 +1,15 @@
 <template>
 	<div class="TableDiv">
+		<div v-if="snapshotLoadFailed" role="alert" class="text-danger p-2">
+			Failed to load snapshots. Previous results are unchanged.
+			<button type="button" class="btn btn-secondary" @click="refreshSnaps">Retry</button>
+		</div>
 		<!-- POOLS -->
 		<div v-if="props.item == 'pool'"
 			class="inline-block min-w-full max-h-96 align-middle border border-default border-collapse overflow-y-auto">
 			<table class="table-auto min-w-full min-h-full divide-y divide-default ">
 				<thead class="bg-well border-collapse">
-					<tr v-if="snapshots.length > 0 && !snapshotsInPoolLoading"
+					<tr v-if="sortedSnapshots.length > 0 && !snapshotsInPoolLoading"
 						class="rounded-md grid grid-cols-7 font-semibold text-white">
 						<th class="py-2 col-span-2 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Snapshot" @click="toggleSort('name')">
 							<span class="inline-flex items-center gap-1">Snapshot
@@ -18,6 +22,7 @@
 								<ChevronUpIcon v-if="sortColumn === 'creation' && sortDirection === 'asc'" class="w-4 h-4" />
 								<ChevronDownIcon v-else-if="sortColumn === 'creation' && sortDirection === 'desc'" class="w-4 h-4" />
 							</span>
+							<span class="block text-xs font-normal">Browser Local</span>
 						</th>
 						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Used" @click="toggleSort('used')">
 							<span class="inline-flex items-center gap-1">Used
@@ -36,7 +41,7 @@
 							<span class="sr-only"></span>
 						</th>
 					</tr>
-					<tr v-if="snapshots.length < 1 && !snapshotsInPoolLoading"
+					<tr v-if="sortedSnapshots.length < 1 && !snapshotsInPoolLoading && !snapshotLoadFailed"
 						class="grid grid-cols-1 items-center justify-center w-full">
 						<p class="bg-accent text-default text-center py-2 justify-self-center w-full">No snapshots
 							found.</p>
@@ -48,14 +53,14 @@
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-default bg-default border-collapse">
-					<tr v-if="snapshots.length > 0 && !snapshotsInPoolLoading"
+					<tr v-if="sortedSnapshots.length > 0 && !snapshotsInPoolLoading"
 						v-for="snapshot, snapshotIdx in sortedSnapshots" :key="snapshotIdx"
 						class="text-default grid grid-cols-7 justify-center items-center">
 						<td class="py-1 px-3 text-sm font-medium text-default text-left col-span-2"
 							:class="truncateText" :title="snapshot.name">
 							{{ snapshot.name }}
 						</td>
-						<td class="py-1 px-3 text-sm text-default text-center col-span-1" :class="truncateText"
+						<td class="py-1 px-3 text-sm text-default text-center col-span-1 whitespace-normal break-words"
 							:title="snapshot.properties.creation.parsed">
 							{{ snapshot.properties.creation.parsed }}
 						</td>
@@ -130,7 +135,7 @@
 		<!-- FILESYSTEMS -->
 		<div v-if="props.item == 'filesystem'" class="inline-block min-w-full max-h-3/4 align-middle border-collapse"
 			:class="{ 'overflow-y-scroll': snapshotsInFilesystem.length > 15 }">
-			<table v-if="!snapshotsInDatasetLoaded && !snapshotNotFound"
+			<table v-if="!snapshotsInDatasetLoaded && !snapshotNotFound && !snapshotLoadFailed"
 				class="table-auto min-w-full min-h-full divide-y divide-default">
 				<tr class="rounded-md flex bg-well justify-center">
 					<LoadingSpinner :width="'w-10'" :height="'h-10'" :baseColor="'text-gray-200'"
@@ -152,6 +157,7 @@
 								<ChevronUpIcon v-if="sortColumn === 'creation' && sortDirection === 'asc'" class="w-4 h-4" />
 								<ChevronDownIcon v-else-if="sortColumn === 'creation' && sortDirection === 'desc'" class="w-4 h-4" />
 							</span>
+							<span class="block text-xs font-normal">Browser Local</span>
 						</th>
 						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Used" @click="toggleSort('used')">
 							<span class="inline-flex items-center gap-1">Used
@@ -175,7 +181,7 @@
 							class="py-2 col-span-1 text-center flex flex-col">
 							<label class="flex flex-row items-center w-full h-full rounded-lg"
 								:class="checkboxSelectedAllClass">
-								<input type="checkbox" v-model="isSelectAllChecked" @change="toggleSelectAll"
+								<input type="checkbox" v-model="isSelectAllChecked" @change="toggleSelectAll" :disabled="operationRunning"
 									class="w-4 h-4 mr-2 text-success border-default rounded focus:ring-green-500 dark:focus:ring-green-600 focus:ring-2" />
 								Select All
 							</label>
@@ -201,7 +207,7 @@
 							:class="truncateText" :title="snapshot.name">
 							{{ snapshot.name }}
 						</td>
-						<td class="py-1 px-3 text-sm text-default text-center col-span-1" :class="truncateText"
+						<td class="py-1 px-3 text-sm text-default text-center col-span-1 whitespace-normal break-words"
 							:title="snapshot.properties.creation.parsed">
 							{{ snapshot.properties.creation.parsed }}
 						</td>
@@ -228,7 +234,7 @@
 							<label
 								class="flex justify-center items-center w-full h-full py-2 rounded-lg border border-default bg-well"
 								:class="checkboxSelectedClass(snapshot.name)">
-								<input v-model="selectedForDestroy" type="checkbox" :value="snapshot.name"
+								<input v-model="selectedForDestroy" type="checkbox" :value="snapshot.name" :disabled="operationRunning"
 									class="w-4 h-4 text-success border-default rounded focus:ring-green-500 dark:focus:ring-green-600 focus:ring-2" />
 							</label>
 						</td>
@@ -302,7 +308,7 @@
 					Destroying {{ bulkDestroyProcessed }} / {{ bulkDestroyTotal }} snapshots...
 				</span>
 			</button>
-			<div v-if="snapshotsInFilesystem.length === 0 && snapshotNotFound" class="text-center bg-well">
+			<div v-if="snapshotsInFilesystem.length === 0 && snapshotNotFound && !snapshotLoadFailed" class="text-center bg-well">
 				<p>No snapshots found.</p>
 			</div>
 		</div>
@@ -352,7 +358,7 @@ import { ref, inject, Ref, provide, watch, onMounted, computed } from 'vue';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue';
 import { EllipsisVerticalIcon, ChevronUpIcon, ChevronDownIcon } from '@heroicons/vue/24/outline';
 import { loadSnapshotsInPool, loadSnapshotsInDataset } from '../../composables/loadData';
-import { destroySnapshot, rollbackSnapshot } from '../../composables/snapshots';
+import { destroySnapshot, destroySnapshotsBulk, rollbackSnapshot } from '../../composables/snapshots';
 import LoadingSpinner from '../common/LoadingSpinner.vue';
 import { ZPool,ZFSFileSystemInfo} from "@45drives/houston-common-lib"
 import { pushNotification, Notification } from '@45drives/houston-common-ui';
@@ -377,6 +383,7 @@ const snapshots = inject<Ref<Snapshot[]>>('snapshots')!;
 const snapshotsInFilesystem = ref<Snapshot[]>([]);
 const selectedSnapshot = ref<Snapshot>();
 const snapshotNotFound = ref(false);
+const snapshotLoadFailed = ref(false);
 const bulkDestroyCurrent = ref<string | null>(null);
 const bulkDestroyProcessed = ref(0);
 const bulkDestroyTotal = ref(0);
@@ -423,7 +430,9 @@ function sortList(list: Snapshot[]): Snapshot[] {
 	});
 }
 
-const sortedSnapshots = computed(() => sortList(snapshots.value));
+const sortedSnapshots = computed(() => sortList(
+	snapshots.value.filter(snapshot => props.pool && snapshot.pool === props.pool.name)
+));
 const sortedSnapshotsInFilesystem = computed(() => sortList(snapshotsInFilesystem.value));
 
 function shouldOpenMenuUp(index: number, total: number) {
@@ -436,21 +445,26 @@ onMounted(async () => {
 	await refreshSnaps();
 });
 
- async function refreshSnaps() {
+async function refreshSnaps() {
+	snapshotLoadFailed.value = false;
     try {
         if (props.item === 'pool') {
 			snapshotsInPoolLoading.value = true;
-			snapshots.value = [];
-            await loadSnapshotsInPool(snapshots, props.pool!.name);
+            if (await loadSnapshotsInPool(snapshots, props.pool!.name) === false) {
+				throw new Error('Snapshot discovery failed.');
+			}
         } else if (props.item === 'filesystem') {
-			snapshotsInFilesystem.value = [];
-            await loadSnapshotsInDataset(snapshotsInFilesystem, props.filesystem!.name,snapshotNotFound,snapshotsInDatasetLoaded);
+            if (await loadSnapshotsInDataset(snapshotsInFilesystem, props.filesystem!.name,snapshotNotFound,snapshotsInDatasetLoaded) === false) {
+				throw new Error('Snapshot discovery failed.');
+			}
 			
         } else if (props.item == 'singleSnap') {
 		selectedSnapshot.value = snapshots.value.find(snapshot => snapshot.name == props.singleSnap!.name);
 	}
     } catch (error) {
         console.error("Failed to load snapshots:", error);
+		snapshotLoadFailed.value = true;
+		pushNotification(new Notification('Snapshot Refresh Failed', 'Unable to discover snapshots. Previous results are unchanged; retry the refresh.', 'error', 5000));
     } finally {
 		await new Promise(resolve => setTimeout(resolve, 1000));
 		console.log(snapshotNotFound.value)
@@ -544,6 +558,7 @@ const bulkSnapDestroyMode = inject<Map<string, boolean>>('bulk-destroy-snaps')!;
 const selectedForDestroy = ref<string[]>([]);
 const showDestroyBulkSnapshotModal = ref(false);
 const confirmBulkDestroy = ref(false);
+const cancelBulkDestroy = ref(false);
 const destroyBulkSnapshotComponent = ref();
 const loadDestroyBulkSnapshotsComponent = async () => {
 	const module = await import('../common/UniversalConfirmation.vue');
@@ -562,37 +577,51 @@ const confirmThisBulkDestroy : ConfirmationCallback = () => {
 }
 
 const updateShowDestroyBulkSnapshot = (newVal) => {
+	if (!newVal && operationRunning.value) {
+		// User is closing modal while operation is running - trigger cancellation
+		cancelBulkDestroy.value = true;
+	}
 	showDestroyBulkSnapshotModal.value = newVal;
 }
 
 watch(confirmBulkDestroy, async (newVal, oldVal) => {
 	const destroyedSnaps: string[] = [];
-	const failedToDestroySnaps: string[] = [];
+	const failedToDestroySnaps: Array<{ snapshot: string, error: string }> = [];
 
 	if (confirmBulkDestroy.value == true) {
 		operationRunning.value = true;
 
-		bulkDestroyTotal.value = selectedForDestroy.value.length;
+		const snapshotsToDestroy = [...selectedForDestroy.value];
+		bulkDestroyTotal.value = snapshotsToDestroy.length;
 		bulkDestroyProcessed.value = 0;
 		bulkDestroyCurrent.value = null;
 
 		try {
-			let errorMessage;
+			// Reset cancellation flag
+			cancelBulkDestroy.value = false;
 
-			for (const snapshot of selectedForDestroy.value) {
-				bulkDestroyCurrent.value = snapshot;        // <- currently working on this one
+			const result = await destroySnapshotsBulk(
+				snapshotsToDestroy,
+				(current, total, currentSnapshot) => {
+					bulkDestroyProcessed.value = current;
+					bulkDestroyCurrent.value = currentSnapshot;
+				},
+				cancelBulkDestroy
+			);
 
-				const output: any = await destroySnapshot(snapshot, false, false);
-
-				if (output == null || output.error) {
-					errorMessage = output?.error || 'Unknown error';
-					failedToDestroySnaps.push(snapshot);
-				} else {
-					destroyedSnaps.push(snapshot);
-				}
-
-				bulkDestroyProcessed.value += 1;            // <- increment progress
+			if (result.cancelled) {
+				pushNotification(
+					new Notification(
+						'Operation Cancelled',
+						`Destroyed ${result.succeeded.length} of ${snapshotsToDestroy.length} snapshots before cancellation`,
+						'warning',
+						5000
+					)
+				);
 			}
+
+			destroyedSnaps.push(...result.succeeded);
+			failedToDestroySnaps.push(...result.failed);
 
 			await exitBulkDestroyMode();
 
@@ -607,7 +636,7 @@ watch(confirmBulkDestroy, async (newVal, oldVal) => {
 				pushNotification(
 					new Notification(
 						'Destroy Snapshots Failed',
-						`The folllowing snapshots were not destroyed: \n${failedToDestroySnaps.join(', ')}: ${errorMessage}`,
+						`The following snapshots were not destroyed:\n${failedToDestroySnaps.map(f => `${f.snapshot}: ${f.error}`).join('\n')}`,
 						'error',
 						5000
 					)
@@ -648,8 +677,7 @@ const isSelectAllChecked = ref(false);
 
 function toggleSelectAll() {
 	if (isSelectAllChecked.value) {
-		// Select all snapshots
-		selectedForDestroy.value = snapshotsInFilesystem.value.map(snapshot => snapshot.name);
+		selectedForDestroy.value = sortedSnapshotsInFilesystem.value.map(snapshot => snapshot.name);
 	} else {
 		// Deselect all snapshots
 		selectedForDestroy.value = [];
