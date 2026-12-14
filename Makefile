@@ -106,6 +106,8 @@ ifndef DESTDIR
 endif
 endif
 
+REMOTE_RSYNC_FLAGS=--no-p --no-o --no-g --omit-dir-times -E
+
 install-remote : SSH=ssh $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST)
 
 plugin-install-% plugin-install-local-% plugin-install-remote-%:
@@ -115,8 +117,8 @@ plugin-install-% plugin-install-local-% plugin-install-remote-%:
 	@echo
 	@echo Copying files
 	@if test -z "$(SSH)"; then \
-		cp -rf --no-preserve=context $*/dist/* $(DESTDIR)$(INSTALL_PREFIX)/$*$(INSTALL_SUFFIX); else \
-		rsync -avh $*/dist/* $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST):$(DESTDIR)$(INSTALL_PREFIX)/$*$(INSTALL_SUFFIX); \
+		sh -c 'umask 022; cp -rf --no-preserve=ownership,context "$$1"/dist/* "$$2"' _ "$*" "$(DESTDIR)$(INSTALL_PREFIX)/$*$(INSTALL_SUFFIX)"; else \
+		rsync -avh $(REMOTE_RSYNC_FLAGS) $*/dist/* $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST):$(DESTDIR)$(INSTALL_PREFIX)/$*$(INSTALL_SUFFIX); \
 	fi
 	@echo -e $(call greentext,Done installing $*)
 	@echo
@@ -131,14 +133,15 @@ plugin-install-remote-% : INSTALL_SUFFIX=-test
 plugin-install-remote-% : SSH=ssh $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST)
 plugin-install-remote-% : REMOTE_TEST_HOME=$(shell ssh $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST) 'echo $$HOME')
 
-system-files-install:
-	-cp -rf --no-preserve=context system_files/* $(DESTDIR)/
-
-system-files-install-local:
-	-cp -rf --no-preserve=context system_files/* $(DESTDIR)/
+# Shell scripts are installed 0755, everything else 0644; any failure aborts the build.
+system-files-install system-files-install-local:
+	cd system_files && find . -type f | while read -r f; do \
+		case "$$f" in *.sh) mode=0755 ;; *) mode=0644 ;; esac; \
+		install -D -m "$$mode" "$$f" "$(abspath $(DESTDIR))/$${f#./}" || exit 1; \
+	done
 
 system-files-install-remote:
-	-rsync -avh system_files/* $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST):$(DESTDIR)/
+	rsync -avh $(REMOTE_RSYNC_FLAGS) system_files/* $(REMOTE_TEST_USER)@$(REMOTE_TEST_HOST):$(DESTDIR)/
 
 package-generic: default
 	PKG_NAME="$$(jq -r '[ .name, .version ] | join("_")' ./manifest.json)"'_generic' && \

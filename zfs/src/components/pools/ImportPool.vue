@@ -1,6 +1,6 @@
 <template>
-    <OldModal :isOpen="showImportModal" @close="showImportModal = false" :marginTop="'mt-28'" :width="'w-3/5'"
-        :minWidth="'min-w-3/5'" :closeOnBackgroundClick="false">
+    <OldModal :isOpen="showImportModal" @close="showImportModal = false" :marginTop="'mt-8 sm:mt-28'" :width="'w-full max-w-3xl'"
+        :minWidth="'min-w-0'" :closeOnBackgroundClick="false">
         <template v-slot:title>
             <legend class="flex justify-center">Import Pool</legend>
         </template>
@@ -98,7 +98,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Show Destroyed Pools</label>
                         <Switch v-model="showDeletedPools" :id="getIdKey('show-destroyed-pools-switch')"
                             :class="[showDeletedPools! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Show destroyed pools</span>
                             <span
                                 :class="[showDeletedPools! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -139,7 +139,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Rename Pool</label>
                         <Switch v-model="importedPool.renamePool" :id="getIdKey('rename-pool-switch')"
                             :class="[importedPool.renamePool! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Rename imported pool</span>
                             <span
                                 :class="[importedPool.renamePool! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -176,6 +176,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Alt Root</label>
                         <input type="text" v-model="importedPool.altRoot" name="pool-name" :id="getIdKey('alt-root')"
                             class="mt-1 block w-full input-textlike bg-default" placeholder="Alt Root" />
+                        <p v-if="altRootFeedback" :id="getIdKey('alt-root-error')" role="alert" class="mt-1 text-sm text-danger">{{ altRootFeedback }}</p>
                     </div>
 
                     <!-- Switch for Read Only -->
@@ -184,7 +185,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Read Only</label>
                         <Switch v-model="importedPool.readOnly" :id="getIdKey('read-only')"
                             :class="[importedPool.readOnly! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Import pool read only</span>
                             <span
                                 :class="[importedPool.readOnly! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -213,7 +214,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Recovery Mode</label>
                         <Switch v-model="importedPool.recoveryMode" :id="getIdKey('recovery-mode')"
                             :class="[importedPool.recoveryMode! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Enable recovery mode</span>
                             <span
                                 :class="[importedPool.recoveryMode! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -243,7 +244,7 @@
                             Devices</label>
                         <Switch v-model="importedPool.ignoreMissingLog" :id="getIdKey('ignore-missing-logs')"
                             :class="[importedPool.ignoreMissingLog! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Ignore missing log devices</span>
                             <span
                                 :class="[importedPool.ignoreMissingLog! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -272,7 +273,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Mount File Systems</label>
                         <Switch v-model="importedPool.mountFileSystems" :id="getIdKey('mount-filesystems')"
                             :class="[importedPool.mountFileSystems! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Mount file systems</span>
                             <span
                                 :class="[importedPool.mountFileSystems! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -301,7 +302,7 @@
                             class="mt-1 bg-default block text-sm leading-6 text-default">Forcefully Import</label>
                         <Switch v-model="importedPool.forceImport" :id="getIdKey('force-import')"
                             :class="[importedPool.forceImport! ? 'bg-secondary' : 'bg-accent', 'mt-1 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-600 focus:ring-offset-2']">
-                            <span class="sr-only">Use setting</span>
+                            <span class="sr-only">Force import</span>
                             <span
                                 :class="[importedPool.forceImport! ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-default shadow ring-0 transition duration-200 ease-in-out']">
                                 <span
@@ -331,7 +332,7 @@
             <div class="w-full grid grid-rows-2">
                 <div class="w-full row-start-1">
                     <div class="mt-2">
-                        <p class="text-danger" v-if="nameFeedback">{{ nameFeedback }}</p>
+                        <p class="text-danger" role="alert" v-if="nameFeedback">{{ nameFeedback }}</p>
                     </div>
                 </div>
                 <div class="button-group-row w-full row-start-2 justify-between mt-2">
@@ -369,6 +370,7 @@ import { loadImportablePools, loadImportableDestroyedPools } from '../../composa
 import { importPool } from '../../composables/pools';
 import { VDevDisk, ZPool, ZFSFileSystemInfo } from '@45drives/houston-common-lib';
 import { pushNotification, Notification } from '@45drives/houston-common-ui';
+import { isValidAltRoot } from '../../utils/validation';
 import { ImportablePoolData, PoolScanObjectGroup, PoolDiskStats, Activity, ImportedPool } from '../../types';
 import { useRefreshAllData } from '../../composables/useRefreshAllData';
 
@@ -392,6 +394,7 @@ const importing = ref(false);
 const loading = ref(true);
 
 const nameFeedback = ref('');
+const altRootFeedback = ref('');
 
 const disksLoaded = inject<Ref<boolean>>('disks-loaded')!;
 const poolsLoaded = inject<Ref<boolean>>('pools-loaded')!;
@@ -521,6 +524,12 @@ const { refreshAllData } = useRefreshAllData({
 
 
 async function importPoolBtn() {
+    altRootFeedback.value = '';
+    if (importedPool.value.altRoot && !isValidAltRoot(importedPool.value.altRoot)) {
+        altRootFeedback.value = 'Enter a safe absolute alternate root, or leave this field empty.';
+        return;
+    }
+
     if (nameCheck()) {
         if (isPoolDestroyed()) {
             importedPool.value.isDestroyed = true;
@@ -541,9 +550,9 @@ async function importPoolBtn() {
                 pushNotification(new Notification('Import Completed', `Imported Pool ${importedPool.value!.name!} from Pool ${importedPool.value!.name!}`, 'success', 5000));
 
                 showImportModal.value = false;
+                await refreshAllData();
             }
             importing.value = false;
-            await refreshAllData();
         } catch (error) {
             pushNotification(new Notification('Import Failed', `Failed to Import Pool: ${error}.`, 'error', 5000));
 

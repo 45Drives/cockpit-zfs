@@ -2,7 +2,11 @@
 
 # Path to the D-Bus client script
 DBUS_CLIENT="/opt/45drives/houston/houston-notify"
-DEBUG_LOG="/tmp/zed_resilver_debug.log"
+LOG_TAG="zfs-zed-resilver"
+
+log_msg() {
+  logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true
+}
 
 # Extract ZFS event details
 EVENT_CLASS="resilver_finish"
@@ -81,33 +85,18 @@ FORWARD_MESSAGE=$(jq -n \
   --arg email_message "$EMAIL_MESSAGE" \
   '{timestamp: $timestamp, event: $event, pool: $pool, state: $state, pool_guid: $pool_guid, errors: $errors, repaired: $repaired, duration: $duration,subject: $subject, email_message: $email_message}')
 
-# Logging event details for debugging
-{
-  echo "==== DEBUG START ===="
-  echo "DEBUG: Timestamp = $EVENT_TIMESTAMP"
-  echo "DEBUG: Event Class = $EVENT_CLASS"
-  echo "DEBUG: Pool = $EVENT_POOL"
-  echo "DEBUG: State = $EVENT_STATE"
-  echo "DEBUG: Pool GUID = $EVENT_POOL_GUID"
-  echo "DEBUG: Errors Found = $EVENT_ERRORS"
-  echo "DEBUG: Errors Repaired = $EVENT_REPAIRED"
-  echo "DEBUG: Resilver Duration = $EVENT_DURATION"
-  echo "DEBUG: FORWARD_MESSAGE = $FORWARD_MESSAGE"
-  echo "DEBUG: EMAIL_SUBJECT = $EMAIL_SUBJECT"
-  echo "DEBUG: EMAIL_MESSAGE = $EMAIL_MESSAGE"
-  echo "==== DEBUG END ===="
-} >> "$DEBUG_LOG"
-
 # Send event notification to Houston UI
-python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" >> "$DEBUG_LOG" 2>&1
+NOTIFY_OUT=$(python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" 2>&1)
 FORWARD_STATUS=$?
+if [ -n "$NOTIFY_OUT" ]; then
+  log_msg "$NOTIFY_OUT"
+fi
 
 # Log final result
 if [ "$FORWARD_STATUS" -eq 0 ]; then
-  echo "[SUCCESS] Resilver event successfully forwarded to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[SUCCESS] Resilver event forwarded for pool '$EVENT_POOL'"
 else
-  echo "[ERROR] Failed to forward resilver event to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[ERROR] Failed to forward resilver event for pool '$EVENT_POOL' (exit $FORWARD_STATUS)"
 fi
-
 
 exit 0

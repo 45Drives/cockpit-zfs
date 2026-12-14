@@ -33,7 +33,6 @@ def get_logger(name: str, file_basename: str, app_name: str = "cockpit-zfs") -> 
             if base:
                 yield os.path.join(base, app_name, "logs", file_basename)
         yield os.path.join(os.path.expanduser("~/.local/state"), app_name, "logs", file_basename)
-        yield os.path.join("/tmp", app_name, file_basename)
 
     fmt = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s - %(message)s")
     for path in _candidates():
@@ -48,7 +47,7 @@ def get_logger(name: str, file_basename: str, app_name: str = "cockpit-zfs") -> 
             pass
 
     # 3) Fallback stdout
-    sh = logging.StreamHandler(sys.stdout)
+    sh = logging.StreamHandler(sys.stderr)
     sh.setFormatter(fmt)
     logger.addHandler(sh)
     logger.warning("No syslog/file target available; logging to stdout.")

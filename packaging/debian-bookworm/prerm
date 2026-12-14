@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|deconfigure)
+        # Package removal (not upgrade): stop and disable the timer/service
+        if command -v systemctl >/dev/null 2>&1; then
+            if [ -d /run/systemd/system ]; then
+                systemctl disable --now houston-zfs-storage-alert.timer || true
+                systemctl stop houston-zfs-storage-alert.service || true
+            else
+                systemctl disable houston-zfs-storage-alert.timer >/dev/null 2>&1 || true
+            fi
+        fi
+        ;;
+    upgrade|failed-upgrade)
+        ;;
+esac
+
+exit 0

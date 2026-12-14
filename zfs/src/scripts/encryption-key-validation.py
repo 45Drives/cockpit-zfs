@@ -1,59 +1,44 @@
 # Python script for checking encryption passphrase is valid
 import subprocess
 import argparse
-import tempfile
-import os
+import re
+import sys
 
-def check_key(fileSystemName, passphrase):
-    try:
-        # Create a secure temporary file to store the passphrase
-        with tempfile.NamedTemporaryFile(mode='w+', delete=False) as temp_passphrase_file:
-            temp_passphrase_file.write(passphrase)
-            temp_passphrase_file_path = temp_passphrase_file.name
+DATASET_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*$')
 
-        try:
-            # Construct the ZFS change-key command with the provided file system name
-            process = subprocess.Popen(
-                ['zfs', 'load-key', '-n', fileSystemName],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
 
-            # Provide the passphrase file as input to the process
-            with open(temp_passphrase_file_path, 'rb') as f:
-                process.communicate(input=f.read())
-                # stdout, stderr = process.communicate(input=f.read())
+def validate_dataset_name(name):
+    if not DATASET_RE.fullmatch(name) or any(part in ('.', '..') for part in name.split('/')):
+        raise ValueError(f"Invalid dataset name: {name!r}")
 
-            return process.returncode == 0
-            # if process.returncode != 0:
-            #     raise Exception(f"Error: {stderr.decode('utf-8')}")
-            # else:
-                # print(stdout)
-                # return process.returncode
 
-        finally:
-            # Delete the temporary passphrase file after using it
-            os.remove(temp_passphrase_file_path)
+def check_key(fileSystemName, passphrase_bytes):
+    validate_dataset_name(fileSystemName)
+    process = subprocess.Popen(
+        ['zfs', 'load-key', '-n', '--', fileSystemName],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
 
-    except Exception as e:
-        return str(False).lower()
+    process.communicate(input=passphrase_bytes)
+    return process.returncode == 0
+
 
 def main():
-    # Parse command-line arguments
     parser = argparse.ArgumentParser(description='Check encryption key validity for ZFS Dataset')
     parser.add_argument('fileSystemName', type=str, help='fileSystemName')
-    parser.add_argument('passphrase', type=str, help='passphrase')
 
     args = parser.parse_args()
+    passphrase_bytes = sys.stdin.buffer.read()
 
-    # Extract values from command-line arguments
-    fileSystemName = args.fileSystemName
-    passphrase = args.passphrase
+    try:
+        is_valid = check_key(args.fileSystemName, passphrase_bytes)
+    except Exception:
+        is_valid = False
 
-    # Call function to check key
-    is_valid = check_key(fileSystemName, passphrase)
-    print(str(is_valid).lower())  # Print 'true' or 'false'
+    print(str(is_valid).lower())
+
 
 if __name__ == '__main__':
     main()

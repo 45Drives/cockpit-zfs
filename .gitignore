@@ -31,3 +31,6 @@ node_modules/
 src/version.js
 __pycache__/
 *.py[cod]
+
+# Local QA artifacts (contain internal hosts/paths)
+qa-results/

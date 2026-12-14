@@ -1,3 +1,3 @@
-## zfs module 1.2.33-1
+## zfs module 1.4.0-5
 
-* Fixes some disk data display issues, adds replace disk for removed disks, fixes some notification rendering bugs
+* fix(zfs): show admin-required state for non-admins

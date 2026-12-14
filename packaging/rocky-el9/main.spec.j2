@@ -18,47 +18,67 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root
 %setup -q
 
 %build
-make OS_PACKAGE_RELEASE=el8
+OS_PACKAGE_RELEASE=el9 make
 
 %install
 make DESTDIR=%{buildroot} install
 
 %files
 /usr/share/cockpit/zfs/*
-%config(noreplace) /etc/45drives/zfs-storage-check.sh
+%config(noreplace) %attr(0755,root,root) /etc/45drives/zfs-storage-check.sh
 /etc/systemd/system/houston-zfs-storage-alert.service
 /etc/systemd/system/houston-zfs-storage-alert.timer
 
 # ZED event scripts (set executable permissions)
-%attr(0755, root, root) /etc/zfs/zed.d/*
-
-%attr(0755,root,root) /etc/45drives/zfs-storage-check.sh
+%attr(0755,root,root) /etc/zfs/zed.d/*
 
 %post
+systemctl daemon-reload || true
 
-
-# Ensure systemd reloads and starts the service after installation
-# Reload systemd to ensure unit files are recognized
-systemctl daemon-reexec
-systemctl daemon-reload
-
-# Start the storage alert timer if it exists
-if systemctl cat houston-zfs-storage-alert.timer &>/dev/null; then
-    systemctl start houston-zfs-storage-alert.timer || true
+if [ "$1" -eq 1 ]; then
+    # Fresh install: enable the timer so it survives reboot, and start it now
+    systemctl enable --now houston-zfs-storage-alert.timer || true
+else
+    # Upgrade: earlier releases started the timer without enabling it, so
+    # enable it here too, then restart it to pick up any unit changes
+    systemctl enable houston-zfs-storage-alert.timer || true
+    systemctl restart houston-zfs-storage-alert.timer || true
 fi
 
-# Start the alert service if it exists
-if systemctl cat houston-zfs-storage-alert.service &>/dev/null; then
-    systemctl start houston-zfs-storage-alert.service || true
-fi
-
-# Optional: Restart zed if present (ZFS Event Daemon)
+# Restart zed (ZFS Event Daemon) if present so it picks up updated zedlets
 if systemctl cat zed.service &>/dev/null; then
-    systemctl restart zed || true
+    systemctl restart zed.service || true
 fi
 
+%preun
+if [ "$1" -eq 0 ]; then
+    # Package removal (not upgrade): stop and disable the timer/service
+    systemctl disable --now houston-zfs-storage-alert.timer || true
+    systemctl stop houston-zfs-storage-alert.service || true
+fi
+
+%postun
+systemctl daemon-reload || true
+if [ "$1" -eq 0 ] && systemctl cat zed.service &>/dev/null; then
+    systemctl try-restart zed.service || true
+fi
 
 %changelog
+* Fri Dec 11 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-5
+- fix(zfs): show admin-required state for non-admins
+* Thu Dec 10 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-4
+- Building new package for testing
+* Tue Dec 08 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-3
+- Testing package for last QA pass
+* Mon Dec 07 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-2
+- Building new test package
+* Wed Dec 02 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-1
+- Hardens ZFS operations and fixes snapshot transfer, naming, accessibility, and
+  packaging issues.
+* Thu Aug 13 2026 Jordan Keough <jkeough@45drives.com> 1.3.0-1
+- Updates bulk destroy snapshot to run properly for maximum speed/efficiency
+* Tue Aug 11 2026 Jordan Keough <jkeough@45drives.com> 1.2.33-2
+- Forcing rebuild with latest fix: timestamp display issue
 * Thu Jul 16 2026 Jordan Keough <jkeough@45drives.com> 1.2.33-1
 - Fixes some disk data display issues, adds replace disk for removed disks, fixes
   some notification rendering bugs

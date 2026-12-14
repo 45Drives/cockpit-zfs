@@ -626,14 +626,21 @@ const allDatasetsLoaded = ref(false);
 async function refreshData() {
 	allDatasetsLoaded.value = false;
 
-	fileSystems.value = [];
-	snapshots.value = [];
+	const nextFileSystems = ref<ZFSFileSystemInfo[]>([]);
+	if (await loadDatasets(nextFileSystems) === false) {
+		pushNotification(new Notification('Dataset Refresh Failed', 'Unable to discover datasets. Previous results are unchanged.', 'error', 5000));
+		allDatasetsLoaded.value = true;
+		return;
+	}
+
+	fileSystems.value = nextFileSystems.value;
 	allDatasets.value = [];
 
-	await loadDatasets(fileSystems);
 	for (const pool of pools.value) {
 		if (pool.properties.listSnapshots) {
-			await loadSnapshots(snapshots);
+			if (await loadSnapshots(snapshots) === false) {
+				pushNotification(new Notification('Snapshot Refresh Failed', 'Unable to discover snapshots. Previous snapshot results are unchanged.', 'error', 5000));
+			}
 			break;
 		}
 

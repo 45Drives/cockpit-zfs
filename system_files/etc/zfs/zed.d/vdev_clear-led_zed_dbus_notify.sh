@@ -2,10 +2,14 @@
 
 # Path to the D-Bus client script
 DBUS_CLIENT="/opt/45drives/houston/houston-notify"
-DEBUG_LOG="/tmp/zed_vdev_clear_debug.log"
+LOG_TAG="zfs-zed-vdev-clear"
+
+log_msg() {
+  logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true
+}
 
 # Log that the script was triggered
-echo "[INFO] VDEV clear event detected at $(date)" >> "$DEBUG_LOG"
+log_msg "[INFO] VDEV clear event detected"
 
 # Extract event details
 EVENT_CLASS="vdev_clear"
@@ -18,7 +22,7 @@ EVENT_HOST=$(hostname)
 
 # Ensure EVENT_POOL is set (required for valid notifications)
 if [[ "$EVENT_POOL" == "Unknown" ]]; then
-    echo "[ERROR] Missing EVENT_POOL - Notification aborted" >> "$DEBUG_LOG"
+    log_msg "[ERROR] Missing EVENT_POOL - Notification aborted"
     exit 1
 fi
 
@@ -78,32 +82,18 @@ FORWARD_MESSAGE=$(jq -n \
   '{timestamp: $timestamp, event: $event, pool: $pool, vdev: $vdev, vdev_guid: $vdev_guid, pool_guid: $pool_guid,subject: $subject, email_message: $email_message}')
 
 
-# Logging event details for debugging
-{
-  echo "==== DEBUG START ===="
-  echo "DEBUG: Timestamp = $EVENT_TIMESTAMP"
-  echo "DEBUG: Event Class = $EVENT_CLASS"
-  echo "DEBUG: Pool = $EVENT_POOL"
-  echo "DEBUG: VDEV = $EVENT_VDEV"
-  echo "DEBUG: VDEV GUID = $EVENT_VDEV_GUID"
-  echo "DEBUG: Pool GUID = $EVENT_POOL_GUID"
-  echo "DEBUG: FORWARD_MESSAGE = $FORWARD_MESSAGE"
-  echo "DEBUG: EMAIL_SUBJECT = $EMAIL_SUBJECT"
-  echo "DEBUG: EMAIL_MESSAGE = $EMAIL_MESSAGE"
-  echo "==== DEBUG END ===="
-} >> "$DEBUG_LOG"
-
 # Send event notification to Houston UI
-python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" >> "$DEBUG_LOG" 2>&1
+NOTIFY_OUT=$(python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" 2>&1)
 FORWARD_STATUS=$?
+if [ -n "$NOTIFY_OUT" ]; then
+  log_msg "$NOTIFY_OUT"
+fi
 
 # Log final result
 if [ "$FORWARD_STATUS" -eq 0 ]; then
-  echo "[SUCCESS] VDEV clear event successfully forwarded to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[SUCCESS] VDEV clear event forwarded for pool '$EVENT_POOL'"
 else
-  echo "[ERROR] Failed to forward VDEV clear event to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[ERROR] Failed to forward VDEV clear event for pool '$EVENT_POOL' (exit $FORWARD_STATUS)"
 fi
-
-
 
 exit 0

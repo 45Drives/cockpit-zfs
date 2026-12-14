@@ -3,339 +3,201 @@ import subprocess
 import argparse
 import re
 import json
-import os
+import shlex
+import sys
+import threading
 
-def destroy_for_overwrite_local(recvName):
-    destroy_cmd = ['zfs', 'destroy', f'{recvName}', '-R']
+DATASET_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*$')
+SNAPSHOT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*@(?!\.{1,2}$)[A-Za-z0-9_.:-]+$')
+HOST_RE = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9.:-]*|\[[0-9A-Fa-f:.]+\]|[0-9A-Fa-f:.]+)$')
+USER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*\$?$')
+MBUFFER_UNITS = {'b', 'k', 'M', 'G'}
+ASCII_DIGITS_RE = re.compile(r'[0-9]+')
 
-    process_destroy = subprocess.Popen(
-        destroy_cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
 
-    print(f"Executing command: zfs destroy -R {recvName}")
-    
-    stdout, stderr = process_destroy.communicate()
+def _has_dot_segment(dataset_name):
+    return any(part in ('.', '..') for part in dataset_name.split('/'))
 
-    if process_destroy.returncode != 0:
-        raise Exception(f"Error: {stderr.decode('utf-8')}")
+
+def normalize_ssh_host(host):
+    return host[1:-1] if host.startswith('[') and host.endswith(']') else host
+
+
+def validate_send_args(sendName, recvName, sendName2, recvHost, recvPort, recvHostUser, mBufferSize, mBufferUnit):
+    if not SNAPSHOT_RE.fullmatch(sendName) or _has_dot_segment(sendName.split('@', 1)[0]):
+        raise ValueError(f"Invalid source snapshot name: {sendName!r}")
+    if not DATASET_RE.fullmatch(recvName) or _has_dot_segment(recvName):
+        raise ValueError(f"Invalid receiving dataset name: {recvName!r}")
+    if sendName2 != "":
+        if not SNAPSHOT_RE.fullmatch(sendName2) or _has_dot_segment(sendName2.split('@', 1)[0]):
+            raise ValueError(f"Invalid incremental snapshot name: {sendName2!r}")
+    if recvHost != "":
+        if not HOST_RE.fullmatch(recvHost):
+            raise ValueError(f"Invalid SSH host: {recvHost!r}")
+        if not USER_RE.fullmatch(recvHostUser):
+            raise ValueError(f"Invalid SSH user: {recvHostUser!r}")
+        if not ASCII_DIGITS_RE.fullmatch(str(recvPort)) or not (1 <= int(recvPort) <= 65535):
+            raise ValueError(f"Invalid SSH port: {recvPort!r}")
+        if not ASCII_DIGITS_RE.fullmatch(str(mBufferSize)) or int(mBufferSize) <= 0:
+            raise ValueError(f"Invalid mbuffer size: {mBufferSize!r}")
+        if mBufferUnit not in MBUFFER_UNITS:
+            raise ValueError(f"Invalid mbuffer unit: {mBufferUnit!r}")
+
+
+_emit_lock = threading.Lock()
+
+
+def emit_progress(data):
+    with _emit_lock:
+        print("PROGRESS:" + json.dumps(data), flush=True)
+
+
+def _decode(line):
+    return line.decode('utf-8', errors='replace') if isinstance(line, bytes) else line
+
+
+def _drain(stream, sink, on_line=None):
+    """Read a pipe to EOF on a daemon thread so it can never fill up and block the pipeline."""
+    def run():
+        try:
+            for raw_line in iter(stream.readline, b'' if 'b' in getattr(stream, 'mode', 'b') else ''):
+                line = _decode(raw_line)
+                sink.append(line)
+                if on_line:
+                    on_line(line)
+        except (ValueError, OSError):
+            pass
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
+PATTERN_TOTAL = re.compile(r'estimated size is (\d+(?:\.\d+)?[KMGTP]?)')
+PATTERN_PROGRESS = re.compile(r'(\d+:\d+:\d+)\s+(\d+(?:\.\d+)?[KMGTP]?)\s+([\w/.:@-]+)')
+PATTERN_FINAL = re.compile(
+    r'received\s+([\d.]+[KMGTP]?B?)\s+stream\s+in\s+(\d+(?:\.\d+)?)\s+seconds\s+\(([\d.]+[KMGTP]?B?)/sec\)'
+)
+
+
+def stream_send_progress(process_send, state):
+    """Parse `zfs send -v` stderr on the calling thread; keep non-progress lines for error reporting."""
+    for raw_line in iter(process_send.stderr.readline, b''):
+        line = _decode(raw_line)
+        match_total = PATTERN_TOTAL.search(line)
+        if match_total:
+            state['total_size'] = match_total.group(1)
+        match_progress = PATTERN_PROGRESS.search(line)
+        if match_progress:
+            state['snapshot'] = match_progress.group(3)
+            emit_progress({
+                "snapshot": state['snapshot'],
+                "status": "ongoing",
+                "sent": match_progress.group(2),
+                "totalSize": state['total_size'],
+            })
+        elif not match_total and line.strip() and not line.startswith(('full send', 'incremental send', 'send from', 'TIME')):
+            state['send_errors'].append(line.rstrip())
+
+
+def _recv_line_handler(state):
+    def on_line(line):
+        match_final = PATTERN_FINAL.search(line)
+        if match_final:
+            emit_progress({
+                "snapshot": state['snapshot'],
+                "status": "finished",
+                "sent": match_final.group(1),
+                "totalSize": state['total_size'],
+            })
+    return on_line
+
+
+def _join(lines):
+    return ''.join(lines).strip()
+
+
+def send_dataset(sendName, recvName, sendName2="", forceOverwrite=False, compressed=False, raw=False, recvHost="", recvPort="22", recvHostUser="", mBufferSize="1", mBufferUnit="G"):
+    validate_send_args(sendName, recvName, sendName2, recvHost, recvPort, recvHostUser, mBufferSize, mBufferUnit)
+
+    send_cmd = ['zfs', 'send', '-v']
+    if compressed:
+        send_cmd.append('-Lce')
+    if raw:
+        send_cmd.append('-w')
+    if sendName2 != "":
+        send_cmd.extend(['-i', sendName2])
+    send_cmd.extend(['--', sendName])
+
+    state = {'snapshot': sendName, 'total_size': None, 'send_errors': []}
+
+    process_send = subprocess.Popen(send_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    process_m_buff = None
+    mbuff_err = []
+    if recvHost == "":
+        recv_cmd = ['zfs', 'recv', '-v']
+        if forceOverwrite:
+            recv_cmd.append('-F')
+        recv_cmd.extend(['--', recvName])
+        recv_stdin = process_send.stdout
+        recv_label = "zfs recv"
     else:
-        print(stdout)
-
-def destroy_for_overwrite_remote(recvName, recvHostUser, recvHost, recvPort=22):
-    ssh_cmd = ['ssh']
-
-    if recvPort != '22':
-        ssh_cmd.extend(['-p', recvPort])
-
-    ssh_cmd.append(recvHostUser + '@' + recvHost)
-
-    ssh_cmd.extend(['zfs', 'destroy', f'{recvName}', '-R'])
-
-    process_destroy = subprocess.Popen(
-        ssh_cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-
-    print(f"Executing command: zfs destroy -R {recvName}")
-    
-    stdout, stderr = process_destroy.communicate()
-
-    if process_destroy.returncode != 0:
-        raise Exception(f"Error: {stderr.decode('utf-8')}")
-    else:
-        print(stdout)
-
-def remove_remote_file(hostname, username, port=22):
-    ssh_cmd = ['ssh', '-p', str(port), f'{username}@{hostname}', f'if [ -e full_output.json ]; then rm full_output.json; fi']
-    
-    process_remove = subprocess.Popen(
-        ssh_cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-
-    stdout, stderr = process_remove.communicate()
-
-    if process_remove.returncode != 0:
-        raise Exception(f"Error: {stderr.decode('utf-8')}")
-    else:
-        print(stdout)
-
-def send_dataset(sendName, recvName, sendName2="", forceOverwrite=False, compressed=False, raw=False, recvHost="", recvPort=22, recvHostUser="", mBufferSize=1, mBufferUnit="G"):
-    try:
-        # Initialize variables 
-        snapshot_name = sendName
-        total_size = None
-        update_size = None
-        status = None
-        output_data = []
-        final_data = None
-
-        # Delete progress file if exists from previous send
-        file_path = "full_output.json"
-        if os.path.exists(file_path):
-            os.remove(file_path)
-
-        # If remote send, delete progress file if exists 
-        if recvHost != "":
-            remove_remote_file(recvHost, recvHostUser, recvPort)
-            # If force overwrite required  
-            # if forceOverwrite == True:
-            #     destroy_for_overwrite_remote(recvName, recvHostUser, recvHost, recvPort)
-
-        # Initial local send command
-        send_cmd = ['zfs', 'send', '-v']
-
-        if compressed:
-            send_cmd.append('-Lce')
-
-        if raw:
-            send_cmd.append('-w')
-
-        if sendName2 != "":
-            send_cmd.extend(['-i', sendName2])
-
-        send_cmd.append(sendName)
-
-        print(f"SEND_CMD: {send_cmd}")
-
-        process_send = subprocess.Popen(
-            send_cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+        recvHost = normalize_ssh_host(recvHost)
+        # -q: mbuffer otherwise writes a continuous status line to stderr
+        m_buff_cmd = ['mbuffer', '-q', '-s', '256k', '-m', f'{mBufferSize}{mBufferUnit}']
+        process_m_buff = subprocess.Popen(
+            m_buff_cmd, stdin=process_send.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        
-        # If sending locally
-        if recvHost == "":
-            recv_cmd = ['zfs', 'recv', '-v']
+        process_send.stdout.close()
 
-            if forceOverwrite:
-                recv_cmd.append('-F')
-                # If force overwrite required  
-                destroy_for_overwrite_local(recvName)
+        remote_recv_parts = ['zfs', 'recv']
+        if forceOverwrite:
+            remote_recv_parts.append('-F')
+        remote_recv_parts.extend(['-v', '--', shlex.quote(recvName)])
+        remote_recv_cmd = ' '.join(remote_recv_parts)
 
-            recv_cmd.append(recvName)
+        recv_cmd = ['ssh', '-o', 'BatchMode=yes']
+        if str(recvPort) != '22':
+            recv_cmd.extend(['-p', str(recvPort)])
+        recv_cmd.extend(['--', f'{recvHostUser}@{recvHost}', remote_recv_cmd])
+        recv_stdin = process_m_buff.stdout
+        recv_label = "remote zfs recv"
 
-            print(f"RECV_CMD: {recv_cmd}")
+    process_recv = subprocess.Popen(recv_cmd, stdin=recv_stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    recv_stdin.close()
 
-            process_recv = subprocess.Popen(
-                recv_cmd,
-                stdin=process_send.stdout,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-            )
+    recv_out, recv_err = [], []
+    threads = [
+        _drain(process_recv.stdout, recv_out, _recv_line_handler(state)),
+        _drain(process_recv.stderr, recv_err),
+    ]
+    if process_m_buff is not None:
+        threads.append(_drain(process_m_buff.stderr, mbuff_err))
 
-            while process_send.poll() is None:
-                output = process_send.stderr.readline()
-                
-                if output:
-                    # Extract total size
-                    pattern_total = r'estimated size is (\d+(\.\d+)?[KMG])'
-                    match_total = re.search(pattern_total, str(output))
-                    if match_total:
-                        total_size = match_total.group(1)
+    stream_send_progress(process_send, state)
 
-                    # Extract progress data
-                    pattern_progress = r'(\d+:\d+\d+)\s+(\d+(\.\d+)?[KMG])\s+([\w\/@]+)'
-                    match_progress = re.search(pattern_progress, str(output))
-                    if match_progress:
-                        update_size = match_progress.group(2)
-                        snapshot_name = match_progress.group(4)
-                        status = "ongoing"
+    send_rc = process_send.wait()
+    mbuff_rc = process_m_buff.wait() if process_m_buff is not None else 0
+    recv_rc = process_recv.wait()
+    for t in threads:
+        t.join(timeout=5)
 
-                        # Create a data dictionary
-                        data = {
-                            "snapshot": snapshot_name,
-                            "status": status,
-                            "sent": update_size,
-                            "totalSize": total_size,
-                        }
+    # A failure on one side usually kills the other with a broken pipe, so report every source.
+    errors = []
+    if recv_rc != 0:
+        errors.append(_join(recv_err) or f"{recv_label} failed with exit code {recv_rc}")
+    if mbuff_rc != 0:
+        errors.append(_join(mbuff_err) or f"mbuffer failed with exit code {mbuff_rc}")
+    if send_rc != 0:
+        errors.append('\n'.join(state['send_errors']) or f"zfs send failed with exit code {send_rc}")
+    if errors:
+        raise RuntimeError('\n'.join(errors))
+    stdout = _join(recv_out)
+    if stdout:
+        print(stdout, flush=True)
 
-                        output_data.append(data)
-                        print(data)
 
-                        with open(file_path, 'w') as json_file:
-                            # Loop to append each line one at a time
-                            json_file.write(json.dumps(data) + '\n')
-                            json_file.flush()
-
-                        # current_directory = os.getcwd()
-                        # print("Current Working Directory:", current_directory)
-                        
-                    if match_progress is False:
-                        break
-                
-            while process_recv.poll() is None:
-                recv_output = process_recv.stdout.readline()
-
-                # Check for the "received" line structure
-                if "received" in str(recv_output):
-                    # Extract the final progress information
-                    pattern_final_progress = r'received\s+([\d.]+[KMG]?)\s+stream\s+in\s+(\d+)\s+seconds\s+\(([\d.]+[KMG]?)\/sec\)'
-
-                    match_final_progress = re.search(pattern_final_progress, str(recv_output))
-                    if match_final_progress:
-                        received_size = match_final_progress.group(1)
-                        status = "finished"
-                        
-                        # Create the final data object
-                        final_data = {
-                            "snapshot": snapshot_name,
-                            "status": status,
-                            "sent": received_size,
-                            "totalSize": total_size,
-                        }
-
-                        # Print the data for verification
-                        print(final_data)
-                        output_data.append(final_data)
-
-                        with open(file_path, 'w') as json_file:
-                            json_file.write(json.dumps(final_data) + '\n')
-                            json_file.flush()
-
-            stdout, stderr = process_recv.communicate()
-
-            if process_recv.returncode != 0:
-                raise Exception(f"Error:{stderr}")
-            else:
-                print(stdout)
-
-            # Print out entire JSON
-            print(json.dumps(output_data, indent=2))
-
-        # If sending remotely via SSH
-        if recvHost != "":
-            if forceOverwrite:
-                destroy_for_overwrite_remote(recvName, recvHostUser, recvHost, recvPort)
-
-            m_buff_cmd = ['mbuffer', '-s', '256k']
-            m_buff_cmd.extend(['-m', mBufferSize + mBufferUnit])
-
-            process_m_buff = subprocess.Popen(
-                m_buff_cmd,
-                stdin=process_send.stdout,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-            )
-
-            ssh_cmd = ['ssh']
-
-            if recvPort != '22':
-                ssh_cmd.extend(['-p', recvPort])
-
-            ssh_cmd.append(recvHostUser + '@' + recvHost)
-
-            ssh_cmd.extend(['zfs', 'recv'])
-
-            if forceOverwrite:
-                ssh_cmd.append('-F')
-
-            ssh_cmd.append('-v')
-
-            ssh_cmd.append(recvName)
-
-            print(f"SSH_CMD: {ssh_cmd}")
-
-            process_ssh_recv = subprocess.Popen(
-                ssh_cmd,
-                stdin=process_m_buff.stdout,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-            )
-
-            while process_send.poll() is None:
-                output = process_send.stderr.readline()
-                
-                if output:
-                    # Extract total size
-                    pattern_total = r'estimated size is (\d+(\.\d+)?[KMG])'
-                    match_total = re.search(pattern_total, str(output))
-                    if match_total:
-                        total_size = match_total.group(1)
-
-                    # Extract progress data
-                    pattern_progress = r'(\d+:\d+\d+)\s+(\d+(\.\d+)?[KMG])\s+([\w\/@]+)'
-                    match_progress = re.search(pattern_progress, str(output))
-                    if match_progress:
-                        update_size = match_progress.group(2)
-                        snapshot_name = match_progress.group(4)
-                        status = "ongoing"
-
-                        # Create a data dictionary
-                        data = {
-                            "snapshot": snapshot_name,
-                            "status": status,
-                            "sent": update_size,
-                            "totalSize": total_size,
-                        }
-
-                        output_data.append(data)
-                        print(data)
-
-                        with open(file_path, 'w') as json_file:
-                            # Loop to append each line one at a time
-                            json_file.write(json.dumps(data) + '\n')
-                            json_file.flush()
-
-                        # current_directory = os.getcwd()
-                        # print("Current Working Directory:", current_directory)
-                        
-                    if match_progress is False:
-                        break
-                
-            while process_ssh_recv.poll() is None:
-                ssh_output = process_ssh_recv.stdout.readline()
-
-                if "received" in str(ssh_output):
-                    # Extract the final progress information
-                    pattern_final_progress = r'received\s+([\d.]+[KMG]?)\s+stream\s+in\s+(\d+)\s+seconds\s+\(([\d.]+[KMG]?)\/sec\)'
-
-                    match_final_progress = re.search(pattern_final_progress, str(ssh_output))
-                    if match_final_progress:
-                        received_size = match_final_progress.group(1)
-                        status = "finished"
-                        
-                        # Create the final data object
-                        final_data = {
-                            "snapshot": snapshot_name,
-                            "status": status,
-                            "sent": received_size,
-                            "totalSize": total_size,
-                        }
-
-                        # Print the data for verification
-                        print(final_data)
-                        output_data.append(final_data)
-
-                        # current_directory = os.getcwd()
-                        # print("Current Working Directory:", current_directory)
-
-                        with open(file_path, 'w') as json_file:
-                            json_file.write(json.dumps(final_data) + '\n')
-                            json_file.flush()
-
-            stdout, stderr = process_ssh_recv.communicate()
-
-            if process_ssh_recv.returncode != 0:
-                raise Exception(f"Error: {stderr}")
-            else:
-                print(stdout)
-
-             # Print out entire JSON
-            print(json.dumps(output_data, indent=2))
-        
-
-    except Exception as e:
-        print(f"An error occurred: {e}")
-
-def main() : 
+def main():
     parser = argparse.ArgumentParser(description='Send ZFS Dataset')
     parser.add_argument('sendName', type=str, help='sending dataset name')
     parser.add_argument('recvName', type=str, help='receiving dataset name')
@@ -351,24 +213,24 @@ def main() :
 
     args = parser.parse_args()
 
-    sendName = args.sendName
-    recvName = args.recvName
-    sendName2 = args.sendName2
-    forceOverwrite = args.forceOverwrite.lower() == 'true'
-    compressed = args.compressed.lower() == 'true'
-    raw = args.raw.lower() == 'true'
-    recvHost = args.recvHost
-    recvPort = args.recvPort
-    recvHostUser = args.recvHostUser
-    mBufferSize = args.mBufferSize
-    mBufferUnit = args.mBufferUnit
+    try:
+        send_dataset(
+            args.sendName,
+            args.recvName,
+            args.sendName2,
+            args.forceOverwrite.lower() == 'true',
+            args.compressed.lower() == 'true',
+            args.raw.lower() == 'true',
+            args.recvHost,
+            args.recvPort,
+            args.recvHostUser,
+            args.mBufferSize,
+            args.mBufferUnit,
+        )
+    except Exception as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(1)
 
-    if sendName2 != "":
-        print(f"Sending incrementally to {recvName} from {sendName2} to {sendName}")
-    else:
-        print(f"Executing command: zfs send {sendName} | {recvName}")
-
-    send_dataset(sendName, recvName, sendName2, forceOverwrite, compressed, raw, recvHost, recvPort, recvHostUser, mBufferSize, mBufferUnit)
 
 if __name__ == '__main__':
     main()

@@ -5,6 +5,14 @@
 } */
 
 /* Dark mode overrides for form controls (issue #26) */
+:root .text-danger {
+  color: #b91c1c;
+}
+
+.dark .text-danger {
+  color: #fda4af;
+}
+
 .dark input[type="text"],
 .dark input[type="number"],
 .dark input[type="password"],

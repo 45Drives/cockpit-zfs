@@ -114,20 +114,17 @@ const creating = inject<Ref<boolean>>('creating')!;
 
 initialize();
 
-function refreshSnapshots() {
-    clearSnapshots();
-    loadTheseSnapshots();
+async function refreshSnapshots() {
+    if (await loadTheseSnapshots() === false) {
+        pushNotification(new Notification('Snapshot Refresh Failed', 'Unable to discover snapshots. Previous results are unchanged.', 'error', 5000));
+    }
 }
 
-function clearSnapshots() {
-    snapshots.value = [];
-}
-
-function loadTheseSnapshots() {
+async function loadTheseSnapshots() {
     if (props.item == 'pool') {
-        loadSnapshotsInPool(snapshots, props.poolName);
+        return loadSnapshotsInPool(snapshots, props.poolName);
     } else if (props.item == 'filesystem') {
-        loadSnapshotsInDataset(snapshots, selectedDataset.value.name,null,null);
+        return loadSnapshotsInDataset(snapshots, selectedDataset.value.name,null,null);
     }
 }
 

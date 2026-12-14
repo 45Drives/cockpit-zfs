@@ -1,35 +1,55 @@
 # Python script for checking dataset
 import subprocess
 import argparse
+import re
+import shlex
+import sys
+
+DATASET_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]*(?:/[A-Za-z0-9_.:-]+)*$')
+HOST_RE = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9.:-]*|\[[0-9A-Fa-f:.]+\]|[0-9A-Fa-f:.]+)$')
+USER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*\$?$')
+
+
+def normalize_ssh_host(host):
+    return host[1:-1] if host.startswith('[') and host.endswith(']') else host
+
+
+def validate_inputs(recvName, recvHost, recvPort, recvHostUser):
+    if not DATASET_RE.fullmatch(recvName) or any(part in ('.', '..') for part in recvName.split('/')):
+        raise ValueError(f"Invalid receiving dataset name: {recvName!r}")
+    if not HOST_RE.fullmatch(recvHost):
+        raise ValueError(f"Invalid SSH host: {recvHost!r}")
+    if not USER_RE.fullmatch(recvHostUser):
+        raise ValueError(f"Invalid SSH user: {recvHostUser!r}")
+    if not re.fullmatch(r"[0-9]+", str(recvPort)) or not (1 <= int(recvPort) <= 65535):
+        raise ValueError(f"Invalid SSH port: {recvPort!r}")
+
 
 def check_if_recv_dataset_exists(recvName, recvHost, recvPort, recvHostUser):
-    # Construct the SSH command
-    if recvPort == '22':
-        ssh_cmd = ['ssh', f'{recvHostUser}@{recvHost}', f'zfs list -H -o name {recvName}']
-    else:
-        ssh_cmd = ['ssh', '-p', f'{recvPort}', f'{recvHostUser}@{recvHost}', f'zfs list -H -o name {recvName}']
+    validate_inputs(recvName, recvHost, recvPort, recvHostUser)
+    recvHost = normalize_ssh_host(recvHost)
+    remote_cmd = f"zfs list -H -o name -- {shlex.quote(recvName)}"
+    ssh_cmd = ['ssh', '-o', 'BatchMode=yes']
+    if str(recvPort) != '22':
+        ssh_cmd.extend(['-p', str(recvPort)])
+    ssh_cmd.extend(['--', f'{recvHostUser}@{recvHost}', remote_cmd])
 
-    # Run the SSH command
     process_check_dataset = subprocess.Popen(
         ssh_cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        universal_newlines=True,  # Ensures text mode for stdout and stderr
+        universal_newlines=True,
     )
 
-    # Wait for the command to complete and capture the output
     stdout, stderr = process_check_dataset.communicate()
 
-    # Check the return code
     if process_check_dataset.returncode != 0:
-        # raise Exception(f"Error:{stderr}")
         return False
     else:
-        # Check if the output matches the recvName
-        # return stdout.strip() == recvName
         return bool(stdout.strip())
 
-def main() :
+
+def main():
     parser = argparse.ArgumentParser(description='Check ZFS Dataset')
     parser.add_argument('recvName', type=str, help='receiving dataset name')
     parser.add_argument('recvHost', type=str, help='receiving dataset host')
@@ -38,19 +58,14 @@ def main() :
 
     args = parser.parse_args()
 
-    recvName = args.recvName
-    recvHost = args.recvHost
-    recvPort = args.recvPort
-    recvHostUser = args.recvHostUser
-
-    if recvPort == '22':
-        print(f"ssh {recvHostUser}@{recvHost} 'zfs list -H -o name {recvName}'")
-    else:
-        print(f"ssh -p {recvPort} {recvHostUser}@{recvHost} 'zfs list -H -o name {recvName}'")
-
-    exists = check_if_recv_dataset_exists(recvName, recvHost, recvPort, recvHostUser)
+    try:
+        exists = check_if_recv_dataset_exists(args.recvName, args.recvHost, args.recvPort, args.recvHostUser)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(2)
 
     print(str(exists))
+
 
 if __name__ == '__main__':
     main()

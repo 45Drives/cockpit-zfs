@@ -1,13 +1,13 @@
 <template>
-    <OldModal :isOpen="showFlag" @close="updateShowFlag" :marginTop="'mt-60'" :width="'w-96'" :minWidth="'min-w-min'" :closeOnBackgroundClick="false">
+    <OldModal class="z-20" :isOpen="showFlag" @close="closeModal" :marginTop="'mt-16'" :width="'w-full max-w-md'" :minWidth="'min-w-0'" :closeOnBackgroundClick="false">
         <template v-slot:title>
             <legend class="flex justify-center">Test Passwordless SSH Connection</legend>
         </template>
         <template v-slot:content>
             <label :for="getIdKey('ssh-test')" class="mt-1 block text-sm font-medium leading-6 text-default">SSH Target:</label>
             <input @keydown.enter="" :id="getIdKey('ssh-test')" type="text" class="input-textlike bg-default mt-1 block w-full py-1.5 px-1.5 text-default" name="ssh-target" v-model="sshTarget" placeholder="user@hostname or just hostname" />
-            <p v-if="result" class="text-success mt-2">{{ resultMsg }}</p>
-            <p v-if="!result" class="text-danger mt-2">{{ resultMsg }}</p>
+            <p v-if="result" role="status" class="text-success mt-2">{{ resultMsg }}</p>
+            <p v-else-if="resultMsg" role="alert" class="text-danger mt-2">{{ resultMsg }}</p>
         </template>
         <template v-slot:footer>
             <div class="w-full grid grid-rows-1">
@@ -32,6 +32,7 @@
 import { ref } from 'vue';
 import OldModal from '../common/OldModal.vue';
 import { testSSH } from '../../composables/helpers';
+import { isValidSshTarget } from '../../utils/validation';
 
 interface TestSSHModalProps {
     idKey: string;
@@ -42,12 +43,6 @@ const props = defineProps<TestSSHModalProps>();
 const emit = defineEmits(['close']);
 
 const showFlag = ref(props.showFlag);
-
-const updateShowFlag = () => {
-    if (props.showFlag != showFlag.value) {
-        showFlag.value = props.showFlag;
-    }
-}
 
 const closeModal = () => {
     emit('close');
@@ -62,12 +57,20 @@ async function confirmTest(sshTarget) {
     testing.value = true;
     resultMsg.value = "";
 
-    result.value = await testSSH(sshTarget);
+    const target = typeof sshTarget === 'string' ? sshTarget.trim() : '';
+    if (!isValidSshTarget(target)) {
+        result.value = false;
+        resultMsg.value = 'Invalid SSH target. Enter a hostname or user@hostname.';
+        testing.value = false;
+        return;
+    }
+
+    result.value = await testSSH(target);
 
     if (result.value) {
         resultMsg.value = 'Connection Successful!';
     } else {
-        resultMsg.value = `Connection Failed: Could not resolve hostname ${sshTarget}: Name or service not known.`;
+        resultMsg.value = `Connection Failed: Unable to connect to ${target}. Check the SSH target and network connection.`;
     }
     testing.value = false;
 }

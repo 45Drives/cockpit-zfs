@@ -2,10 +2,14 @@
 
 # Path to the D-Bus client script
 DBUS_CLIENT="/opt/45drives/houston/houston-notify"
-DEBUG_LOG="/tmp/zed_vdev_attach_debug.log"
+LOG_TAG="zfs-zed-vdev-attach"
+
+log_msg() {
+  logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true
+}
 
 # Log that the script was triggered
-echo "[INFO] VDEV attach event detected at $(date)" >> "$DEBUG_LOG"
+log_msg "[INFO] VDEV attach event detected"
 
 # Extract event details
 EVENT_CLASS="vdev_attach"
@@ -18,7 +22,7 @@ EVENT_HOST=$(hostname)
 
 # Ensure EVENT_POOL is set (required for valid notifications)
 if [[ "$EVENT_POOL" == "Unknown" ]]; then
-    echo "[ERROR] Missing EVENT_POOL - Notification aborted" >> "$DEBUG_LOG"
+    log_msg "[ERROR] Missing EVENT_POOL - Notification aborted"
     exit 1
 fi
 
@@ -59,7 +63,7 @@ Recommended Actions
 
 3. If this was an expansion:
    - Check if the added storage space is now available.
-   - Run `zpool list` to confirm the updated pool size.
+   - Run 'zpool list' to confirm the updated pool size.
 
 For further details, refer to system logs or ZFS documentation.
 EOF
@@ -77,32 +81,18 @@ FORWARD_MESSAGE=$(jq -n \
   --arg email_message "$EMAIL_MESSAGE" \
   '{timestamp: $timestamp, event: $event, pool: $pool, vdev: $vdev, vdev_guid: $vdev_guid, pool_guid: $pool_guid,subject: $subject, email_message: $email_message}')
 
-# Logging event details for debugging
-{
-  echo "==== DEBUG START ===="
-  echo "DEBUG: Timestamp = $EVENT_TIMESTAMP"
-  echo "DEBUG: Event Class = $EVENT_CLASS"
-  echo "DEBUG: Pool = $EVENT_POOL"
-  echo "DEBUG: VDEV = $EVENT_VDEV"
-  echo "DEBUG: VDEV GUID = $EVENT_VDEV_GUID"
-  echo "DEBUG: Pool GUID = $EVENT_POOL_GUID"
-  echo "DEBUG: FORWARD_MESSAGE = $FORWARD_MESSAGE"
-  echo "DEBUG: EMAIL_SUBJECT = $EMAIL_SUBJECT"
-  echo "DEBUG: EMAIL_MESSAGE = $EMAIL_MESSAGE"
-  echo "==== DEBUG END ===="
-} >> "$DEBUG_LOG"
-
 # Send event notification to Houston UI
-python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" >> "$DEBUG_LOG" 2>&1
+NOTIFY_OUT=$(python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" 2>&1)
 FORWARD_STATUS=$?
-
+if [ -n "$NOTIFY_OUT" ]; then
+  log_msg "$NOTIFY_OUT"
+fi
 
 # Log final result
 if [ "$FORWARD_STATUS" -eq 0 ]; then
-  echo "[SUCCESS] VDEV attach event successfully forwarded to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[SUCCESS] VDEV attach event forwarded for pool '$EVENT_POOL'"
 else
-  echo "[ERROR] Failed to forward VDEV attach event to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[ERROR] Failed to forward VDEV attach event for pool '$EVENT_POOL' (exit $FORWARD_STATUS)"
 fi
-
 
 exit 0

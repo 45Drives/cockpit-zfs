@@ -2,7 +2,11 @@
 
 # Path to the D-Bus client script
 DBUS_CLIENT="/opt/45drives/houston/houston-notify"
-DEBUG_LOG="/tmp/zed_debug.log"
+LOG_TAG="zfs-zed-statechange"
+
+log_msg() {
+  logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true
+}
 
 # Extract ZFS event details
 EVENT_CLASS="${ZEVENT_SUBCLASS:-Unknown}"  # Expected to be 'statechange'
@@ -17,7 +21,7 @@ EVENT_DEVID="${ZEVENT_VDEV_DEVID:-Unknown}"
 
 # Ensure EVENT_POOL is set (required for valid notifications)
 if [[ "$EVENT_POOL" == "Unknown" ]]; then
-    echo "[ERROR] Missing EVENT_POOL - Notification aborted" >> "$DEBUG_LOG"
+    log_msg "[ERROR] Missing EVENT_POOL - Notification aborted"
     exit 1
 fi
 
@@ -121,35 +125,18 @@ FORWARD_MESSAGE=$(jq -n \
   '{timestamp: $timestamp, event: $event, pool: $pool, vdev: $vdev, state: $state, vphys: $vphys, vguid: $vguid, devid: $devid,subject: $subject, email_message: $email_message}')
 
 
-# Logging event details for debugging
-{
-  echo "==== DEBUG START ===="
-  echo "DEBUG: Timestamp = $EVENT_TIMESTAMP"
-  echo "DEBUG: Event Class = $EVENT_CLASS"
-  echo "DEBUG: Pool = $EVENT_POOL"
-  echo "DEBUG: VDEV = $EVENT_VDEV"
-  echo "DEBUG: State = $EVENT_STATE"
-  echo "DEBUG: Device ID = $EVENT_DEVID"
-  echo "DEBUG: Device GUID = $EVENT_VGUID"
-  echo "DEBUG: Physical Path = $EVENT_VPHYS"
-  echo "DEBUG: FORWARD_MESSAGE = $FORWARD_MESSAGE"
-  echo "DEBUG: EMAIL_SUBJECT = $EMAIL_SUBJECT"
-  echo "DEBUG: EMAIL_MESSAGE = $EMAIL_MESSAGE"
-  echo "==== DEBUG END ===="
-} >> "$DEBUG_LOG"
-
 # Send event notification to Houston UI
-python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" >> "$DEBUG_LOG" 2>&1
+NOTIFY_OUT=$(python3 "$DBUS_CLIENT" "$FORWARD_MESSAGE" 2>&1)
 FORWARD_STATUS=$?
-
+if [ -n "$NOTIFY_OUT" ]; then
+  log_msg "$NOTIFY_OUT"
+fi
 
 # Log final result
 if [ "$FORWARD_STATUS" -eq 0 ]; then
-  echo "[SUCCESS] Event successfully forwarded to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[SUCCESS] Statechange event forwarded for pool '$EVENT_POOL' ($EVENT_STATE)"
 else
-  echo "[ERROR] Failed to forward event to Houston UI" >> "$DEBUG_LOG"
+  log_msg "[ERROR] Failed to forward statechange event for pool '$EVENT_POOL' (exit $FORWARD_STATUS)"
 fi
-
-
 
 exit 0

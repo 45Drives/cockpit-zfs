@@ -19,7 +19,7 @@
 				<input @keydown.enter="fsCreateBtn(fileSystemConfig)" :id="getIdKey('filesystem-name')" type="text"
 					name="file-system-name" v-model="fileSystemConfig.name"
 					class="mt-1 block w-full input-textlike bg-default text-default" placeholder="File System Name" />
-				<p class="text-danger" v-if="nameFeedback">{{ nameFeedback }}</p>
+				<p class="text-danger" role="alert" v-if="nameFeedback">{{ nameFeedback }}</p>
 			</div>
 
 			<!-- Encryption (Toggle) -> Reveals extra fields-->
@@ -107,11 +107,11 @@
 								placeholder="Passphrase" />
 						</div>
 						<div class="col-span-1 button-group-row justify-end">
-							<button v-if="showPassword == true" class="btn btn-secondary max-h-min"
+							<button v-if="showPassword == true" aria-label="Hide passphrase" class="btn btn-secondary max-h-min"
 								@click="showPassword = false">
 								<EyeSlashIcon class="h-5" />
 							</button>
-							<button v-if="showPassword == false" class="btn btn-secondary max-h-min"
+							<button v-if="showPassword == false" aria-label="Show passphrase" class="btn btn-secondary max-h-min"
 								@click="showPassword = true">
 								<EyeIcon class="h-5" />
 							</button>
@@ -138,11 +138,11 @@
 								placeholder="Confirm Passphrase" />
 						</div>
 						<div class="col-span-1 button-group-row justify-end">
-							<button v-if="showPasswordConfirm == true" class="btn btn-secondary max-h-min"
+							<button v-if="showPasswordConfirm == true" aria-label="Hide passphrase confirmation" class="btn btn-secondary max-h-min"
 								@click="showPasswordConfirm = false">
 								<EyeSlashIcon class="h-5" />
 							</button>
-							<button v-if="showPasswordConfirm == false" class="btn btn-secondary max-h-min"
+							<button v-if="showPasswordConfirm == false" aria-label="Show passphrase confirmation" class="btn btn-secondary max-h-min"
 								@click="showPasswordConfirm = true">
 								<EyeIcon class="h-5" />
 							</button>
@@ -486,11 +486,11 @@
 									placeholder="Passphrase" />
 							</div>
 							<div class="col-span-1 button-group-row justify-end">
-								<button v-if="showPassword == true" class="btn btn-secondary max-h-min"
+								<button v-if="showPassword == true" aria-label="Hide passphrase" class="btn btn-secondary max-h-min"
 									@click="showPassword = false">
 									<EyeSlashIcon class="h-5" />
 								</button>
-								<button v-if="showPassword == false" class="btn btn-secondary max-h-min"
+								<button v-if="showPassword == false" aria-label="Show passphrase" class="btn btn-secondary max-h-min"
 									@click="showPassword = true">
 									<EyeIcon class="h-5" />
 								</button>
@@ -517,11 +517,11 @@
 									placeholder="Confirm Passphrase" />
 							</div>
 							<div class="col-span-1 button-group-row justify-end">
-								<button v-if="showPasswordConfirm == true" class="btn btn-secondary max-h-min"
+								<button v-if="showPasswordConfirm == true" aria-label="Hide passphrase confirmation" class="btn btn-secondary max-h-min"
 									@click="showPasswordConfirm = false">
 									<EyeSlashIcon class="h-5" />
 								</button>
-								<button v-if="showPasswordConfirm == false" class="btn btn-secondary max-h-min"
+								<button v-if="showPasswordConfirm == false" aria-label="Show passphrase confirmation" class="btn btn-secondary max-h-min"
 									@click="showPasswordConfirm = true">
 									<EyeIcon class="h-5" />
 								</button>
@@ -749,10 +749,10 @@
 				<div class="w-full grid grid-rows-2">
 					<div class="w-full row-start-1">
 						<div class="button-group-row mt-2 justify-self-center">
-							<p class="text-danger" v-if="parentFeedback">{{ parentFeedback }}</p>
-							<p class="text-danger" v-if="nameFeedback">{{ nameFeedback }}</p>
-							<p class="text-danger" v-if="passFeedback">{{ passFeedback }}</p>
-							<p class="text-danger" v-if="quotaFeedback">{{ quotaFeedback }}</p>
+							<p class="text-danger" role="alert" v-if="parentFeedback">{{ parentFeedback }}</p>
+							<p class="text-danger" role="alert" v-if="nameFeedback">{{ nameFeedback }}</p>
+							<p class="text-danger" role="alert" v-if="passFeedback">{{ passFeedback }}</p>
+							<p class="text-danger" role="alert" v-if="quotaFeedback">{{ quotaFeedback }}</p>
 						</div>
 					</div>
 					<div class="button-group-row w-full row-start-2 justify-between mt-2">

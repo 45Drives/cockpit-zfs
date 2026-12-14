@@ -65,17 +65,17 @@
                             <input v-if="showPassword == true" :id="getIdKey('passphrase-shown')" type="text" @keydown.enter="confirmBtn()" v-model="passphrase" name="passphrase" class="mt-1 block w-fit input-textlike bg-default" placeholder="Enter here" />
                         </div>
                         <div class="col-span-1 button-group-row justify-end">
-                            <button v-if="showPassword == true" class="btn btn-secondary max-h-min" @click="showPassword = false">
+                            <button v-if="showPassword == true" aria-label="Hide passphrase" class="btn btn-secondary max-h-min" @click="showPassword = false">
                                 <EyeSlashIcon class="h-5" />
                             </button>
-                            <button v-if="showPassword == false" class="btn btn-secondary max-h-min" @click="showPassword = true">
+                            <button v-if="showPassword == false" aria-label="Show passphrase" class="btn btn-secondary max-h-min" @click="showPassword = true">
                                 <EyeIcon class="h-5" />
                             </button>
                         </div>
                     </div>
 
                     <div class="col-span-3 flex flex-row">
-                        <p class="text-danger mt-1">{{ passFeedback }}</p>
+                        <p class="text-danger mt-1" role="alert">{{ passFeedback }}</p>
                     </div>
                     <div class="grid grid-rows-2 col-span-3">
                         <div class="flex flex-row justify-between">
