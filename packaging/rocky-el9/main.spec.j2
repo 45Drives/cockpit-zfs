@@ -64,6 +64,11 @@ if [ "$1" -eq 0 ] && systemctl cat zed.service &>/dev/null; then
 fi
 
 %changelog
+* Mon Dec 14 2026 Jordan Keough <jkeough@45drives.com> 1.4.1-1
+- Improved security and input validation, fixed NVMe disk detection and pool management
+  issues, optimized bulk snapshot deletion, improved snapshot transfer reliability,
+  added ZFS CLI fallbacks when python3-libzfs is unavailable, and resolved packaging
+  and UI issues.
 * Fri Dec 11 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-5
 - fix(zfs): show admin-required state for non-admins
 * Thu Dec 10 2026 Jordan Keough <jkeough@45drives.com> 1.4.0-4

@@ -1,3 +1,12 @@
+cockpit-zfs (1.4.1-1trixie) trixie; urgency=medium
+
+  * Improved security and input validation, fixed NVMe disk detection and pool management
+    issues, optimized bulk snapshot deletion, improved snapshot transfer reliability,
+    added ZFS CLI fallbacks when python3-libzfs is unavailable, and resolved packaging
+    and UI issues.
+
+ -- Jordan Keough <jkeough@45drives.com>  Mon, 14 Dec 2026 09:18:16 -0400
+
 cockpit-zfs (1.4.0-5trixie) trixie; urgency=medium
 
   * fix(zfs): show admin-required state for non-admins
