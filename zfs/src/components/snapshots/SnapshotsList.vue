@@ -10,19 +10,18 @@
 			<table class="table-auto min-w-full min-h-full divide-y divide-default ">
 				<thead class="bg-well border-collapse">
 					<tr v-if="sortedSnapshots.length > 0 && !snapshotsInPoolLoading"
-						class="rounded-md grid grid-cols-7 font-semibold text-white">
+						class="rounded-md grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(16rem,1fr)_repeat(4,minmax(0,1fr))] font-semibold text-white">
 						<th class="py-2 col-span-2 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Snapshot" @click="toggleSort('name')">
 							<span class="inline-flex items-center gap-1">Snapshot
 								<ChevronUpIcon v-if="sortColumn === 'name' && sortDirection === 'asc'" class="w-4 h-4" />
 								<ChevronDownIcon v-else-if="sortColumn === 'name' && sortDirection === 'desc'" class="w-4 h-4" />
 							</span>
 						</th>
-						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Created On" @click="toggleSort('creation')">
+						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by creation time. Times are shown in your browser's time zone." @click="toggleSort('creation')">
 							<span class="inline-flex items-center gap-1">Created On
 								<ChevronUpIcon v-if="sortColumn === 'creation' && sortDirection === 'asc'" class="w-4 h-4" />
 								<ChevronDownIcon v-else-if="sortColumn === 'creation' && sortDirection === 'desc'" class="w-4 h-4" />
 							</span>
-							<span class="block text-xs font-normal">Browser Local</span>
 						</th>
 						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Used" @click="toggleSort('used')">
 							<span class="inline-flex items-center gap-1">Used
@@ -55,12 +54,12 @@
 				<tbody class="divide-y divide-default bg-default border-collapse">
 					<tr v-if="sortedSnapshots.length > 0 && !snapshotsInPoolLoading"
 						v-for="snapshot, snapshotIdx in sortedSnapshots" :key="snapshotIdx"
-						class="text-default grid grid-cols-7 justify-center items-center">
+						class="text-default grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(16rem,1fr)_repeat(4,minmax(0,1fr))] justify-center items-center">
 						<td class="py-1 px-3 text-sm font-medium text-default text-left col-span-2"
 							:class="truncateText" :title="snapshot.name">
 							{{ snapshot.name }}
 						</td>
-						<td class="py-1 px-3 text-sm text-default text-center col-span-1 whitespace-normal break-words"
+						<td class="p-1 text-sm text-default text-center col-span-1 whitespace-nowrap tabular-nums"
 							:title="snapshot.properties.creation.parsed">
 							{{ snapshot.properties.creation.parsed }}
 						</td>
@@ -145,19 +144,18 @@
 			<table v-if="snapshotsInFilesystem.length > 0 && snapshotsInDatasetLoaded"
 				class="table-auto min-w-full min-h-full divide-y divide-default">
 				<thead class="bg-secondary border-collapse">
-					<tr class="rounded-md grid grid-cols-8 font-semibold text-white">
+					<tr class="rounded-md grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(16rem,1fr)_repeat(5,minmax(0,1fr))] font-semibold text-white">
 						<th class="py-2 col-span-2 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Snapshot" @click="toggleSort('name')">
 							<span class="inline-flex items-center gap-1">Snapshot
 								<ChevronUpIcon v-if="sortColumn === 'name' && sortDirection === 'asc'" class="w-4 h-4" />
 								<ChevronDownIcon v-else-if="sortColumn === 'name' && sortDirection === 'desc'" class="w-4 h-4" />
 							</span>
 						</th>
-						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Created On" @click="toggleSort('creation')">
+						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by creation time. Times are shown in your browser's time zone." @click="toggleSort('creation')">
 							<span class="inline-flex items-center gap-1">Created On
 								<ChevronUpIcon v-if="sortColumn === 'creation' && sortDirection === 'asc'" class="w-4 h-4" />
 								<ChevronDownIcon v-else-if="sortColumn === 'creation' && sortDirection === 'desc'" class="w-4 h-4" />
 							</span>
-							<span class="block text-xs font-normal">Browser Local</span>
 						</th>
 						<th class="py-2 col-span-1 text-center cursor-pointer select-none" :class="truncateText" title="Sort by Used" @click="toggleSort('used')">
 							<span class="inline-flex items-center gap-1">Used
@@ -202,12 +200,12 @@
 				</thead>
 				<tbody class="divide-y divide-default bg-accent border-collapse">
 					<tr v-for="snapshot, snapshotIdx in sortedSnapshotsInFilesystem" :key="snapshotIdx"
-						class="text-default grid grid-cols-8 justify-center items-center">
+						class="text-default grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(16rem,1fr)_repeat(5,minmax(0,1fr))] justify-center items-center">
 						<td class="py-1 px-3 text-sm font-medium text-default text-left col-span-2"
 							:class="truncateText" :title="snapshot.name">
 							{{ snapshot.name }}
 						</td>
-						<td class="py-1 px-3 text-sm text-default text-center col-span-1 whitespace-normal break-words"
+						<td class="p-1 text-sm text-default text-center col-span-1 whitespace-nowrap tabular-nums"
 							:title="snapshot.properties.creation.parsed">
 							{{ snapshot.properties.creation.parsed }}
 						</td>
