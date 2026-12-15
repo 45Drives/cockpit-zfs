@@ -23,5 +23,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+      - name: Install test dependencies
+        env:
+          YARN_NODE_LINKER: node-modules
+        run: corepack yarn install --immutable --mode=skip-build
       - name: Run tests without building or accessing ZFS
         run: npm test

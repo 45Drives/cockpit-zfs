@@ -124,8 +124,14 @@ The following packages should be installed on the target system:
 
 ## Development
 
-Run the Node and Python regression suites from the repository root with `npm test`.
-These tests require Node.js >= 22.13 and Python 3, but no dependency installation, build, or access to ZFS.
+Run the Node and Python regression suites from the repository root with Node.js >= 22.13, Corepack, and Python 3.
+No build or ZFS access is required.
+
+```bash
+git submodule update --init --recursive
+YARN_NODE_LINKER=node-modules corepack yarn install --immutable --mode=skip-build
+npm test
+```
 
 ```bash
 # Start the Vite dev server for hot-reload development
